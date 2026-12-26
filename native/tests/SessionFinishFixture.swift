@@ -379,7 +379,7 @@ private extension SessionFinishFixture {
       guard phase?.text == (silent ? "收到静音" : "等待声音"),
             hint?.text?.contains("关闭小窗不会停止收音") == true,
             hint?.text?.contains("按用量计费") == true else { throw failure("capture_feedback_missing") }
-      picture.onStatus?("字幕小窗已开启")
+      picture.onStatus?("pipOpened")
       let status = (visible("home.status", in: controller.view) as? UILabel)?.text ?? ""
       if !status.contains(expected.message) { issues.append("pip_overwrote_\(expected.rawValue)") }
       try tap("home.primary")

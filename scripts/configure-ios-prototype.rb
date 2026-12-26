@@ -1,5 +1,6 @@
 require 'xcodeproj'
 require_relative 'caption-core'
+require_relative 'localizations'
 require 'fileutils'
 require 'securerandom'
 require 'json'
@@ -41,7 +42,7 @@ files.each do |file|
  name = File.basename(file)
  ref = group.files.find { |f| f.path == name } || group.new_file(name)
  targets = name == 'SampleHandler.swift' ? [extension] : ['MimiWire.swift', 'DiagnosticStore.swift', 'PCMBacklog.swift'].include?(name) ? [host, extension] : [host]
- targets = [host, extension, widget] if name == 'SubtitleActivityAttributes.swift'
+ targets = [host, extension, widget] if %w[SubtitleActivityAttributes.swift InterfaceLanguage.swift].include?(name)
  targets = [host, extension] if %w[IslandConfiguration.swift AlibabaProtocol.swift LyricTrack.swift MimiCaptionCore.swift].include?(name) || name.start_with?('Realtime')
  targets = [extension] if name == 'BroadcastIslandSession.swift'
  targets = [widget] if name == 'SubtitleWidget.swift'
@@ -81,7 +82,8 @@ p = Xcodeproj::Plist.read_from_path(info_path)
 p['CFBundleDisplayName']='Osu'
 p['NSSupportsLiveActivities']=true
 p['CFBundleVersion']=build_number
-p['NSSpeechRecognitionUsageDescription']='将你主动共享的 App 声音转成本地字幕；不上传音频。'
+english = add_osu_languages(project, host, [extension, widget], File.join(ios, 'OsuLanguages'))
+p['NSSpeechRecognitionUsageDescription'] = english.fetch('speechPurpose')
 p['UIBackgroundModes'] = ((p['UIBackgroundModes'] || []) + ['audio']).uniq
 Xcodeproj::Plist.write_to_path(p,info_path)
 project.save

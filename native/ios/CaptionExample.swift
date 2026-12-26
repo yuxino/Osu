@@ -21,6 +21,12 @@ import UIKit
     "ru": ["На следующей станции видно море.", "Посмотри в окно справа.", "Видишь тот белый маяк?", "Давай выйдем здесь и прогуляемся."],
     "hi": ["अगले स्टेशन से समुद्र दिखेगा।", "दाईं खिड़की से बाहर देखो।", "वह सफ़ेद लाइटहाउस दिख रहा है?", "चलो यहाँ उतरकर थोड़ा पैदल चलें।"],
     "vi": ["Đến ga sau là thấy biển rồi.", "Nhìn ra cửa sổ bên phải nhé.", "Thấy ngọn hải đăng màu trắng kia không?", "Mình xuống đây đi bộ một chút nhé."],
+    "th": ["สถานีหน้าจะมองเห็นทะเลแล้ว", "มองออกไปทางหน้าต่างด้านขวาสิ", "เห็นประภาคารสีขาวนั่นไหม", "ลงที่นี่แล้วเดินเล่นกันเถอะ"],
+    "ar": ["سنرى البحر في المحطة القادمة.", "انظر من النافذة على اليمين.", "هل ترى تلك المنارة البيضاء؟", "لننزل هنا ونتمشّ قليلاً."],
+    "nl": ["Bij het volgende station zie je de zee.", "Kijk uit het raam rechts.", "Zie je die witte vuurtoren?", "Laten we hier uitstappen en een stukje lopen."],
+    "pl": ["Na następnej stacji widać morze.", "Spójrz przez okno po prawej.", "Widzisz tę białą latarnię?", "Wysiądźmy tutaj i przejdźmy się."],
+    "tr": ["Sonraki durakta deniz görünüyor.", "Sağdaki camdan bak.", "Şu beyaz deniz fenerini görüyor musun?", "Burada inip biraz yürüyelim."],
+    "uk": ["На наступній станції видно море.", "Подивись у вікно праворуч.", "Бачиш той білий маяк?", "Вийдімо тут і трохи пройдімося."],
     "id": ["Dari stasiun berikutnya kita bisa melihat laut.", "Lihat ke luar jendela di sebelah kanan.", "Lihat mercusuar putih itu?", "Ayo turun di sini dan jalan sebentar."]
   ]
   private var lines: [(String, String)] = []
@@ -42,7 +48,7 @@ import UIKit
     let target = isFallback ? "zh" : output
     let original = Self.dialogue[source]!
     lines = Array(zip(original, translated ? Self.dialogue[target]! : original))
-    languageLabel = isFallback ? (translated ? "日中示例" : "日语示例") : (translated ? "离线试读" : "原文试读")
+    languageLabel = isFallback ? (translated ? L10n.text("demoJapaneseChinese") : L10n.text("demoJapanese")) : (translated ? L10n.text("demoOffline") : L10n.text("demoSource"))
     idle?.resetLyrics(original: lines[0].0, translated: lines[0].1, translationEnabled: translated)
   }
   private(set) var playing = false
@@ -111,9 +117,9 @@ import UIKit
     progress.setContentHuggingPriority(.defaultLow, for: .horizontal)
     let previous = UIButton(type: .system), next = UIButton(type: .system)
     for (control, id, label, icon, action) in [
-      (previous, "previous", "上一句", "backward.end.fill", #selector(back)),
-      (pause, "pause", "暂停示例", "pause.fill", #selector(toggle)),
-      (next, "next", "下一句", "forward.end.fill", #selector(forward))
+      (previous, "previous", L10n.text("demoPrevious"), "backward.end.fill", #selector(back)),
+      (pause, "pause", L10n.text("demoPause"), "pause.fill", #selector(toggle)),
+      (next, "next", L10n.text("demoNext"), "forward.end.fill", #selector(forward))
     ] {
       var config = UIButton.Configuration.plain()
       config.preferredSymbolConfigurationForImage = .init(pointSize: 16, weight: .medium)
@@ -132,12 +138,12 @@ import UIKit
     sample.onChange = { [weak self] index, total, paused in
       guard let self else { return }
       self.progress.numberOfPages = total; self.progress.currentPage = index
-      self.progress.accessibilityValue = "第 \(index + 1) 句，共 \(total) 句"
+      self.progress.accessibilityValue = L10n.text("demoPosition", index + 1, total)
       self.pause.configuration?.image = UIImage(systemName: paused ? "play.fill" : "pause.fill")
-      self.pause.accessibilityLabel = paused ? "继续示例" : "暂停示例"
+      self.pause.accessibilityLabel = paused ? L10n.text("demoResume") : L10n.text("demoPause")
     }
     let preview = sample.picture.preview
-    preview.accessibilityHint = "轻点可暂停或继续，左右轻扫可切换句子。"
+    preview.accessibilityHint = L10n.text("demoGesture")
     preview.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(toggle)))
     let left = UISwipeGestureRecognizer(target: self, action: #selector(forward))
     left.direction = .left
@@ -145,6 +151,16 @@ import UIKit
     preview.addGestureRecognizer(UISwipeGestureRecognizer(target: self, action: #selector(back)))
   }
   required init(coder: NSCoder) { fatalError("Use init(sample:)") }
+  func refreshLabels() {
+    for button in arrangedSubviews.compactMap({ $0 as? UIButton }) {
+      switch button.accessibilityIdentifier {
+      case "home.example.previous": button.accessibilityLabel = L10n.text("demoPrevious")
+      case "home.example.next": button.accessibilityLabel = L10n.text("demoNext")
+      default: button.accessibilityLabel = L10n.text("demoPause")
+      }
+    }
+    sample.picture.preview.accessibilityHint = L10n.text("demoGesture")
+  }
   @objc private func back() { sample.step(-1) }
   @objc private func forward() { sample.step(1) }
   @objc private func toggle() { sample.togglePause() }

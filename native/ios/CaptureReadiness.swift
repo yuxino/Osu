@@ -6,16 +6,16 @@ struct CaptureReadiness {
     case idle, preparing, needsBroadcast, connecting, waitingForAudio, silent, receiving, paused, lost, stopped
     var message: String {
       switch self {
-      case .idle: return "自动识别声音的语言，准备好了就开始。"
-      case .preparing: return "正在准备收音…"
-      case .needsBroadcast: return "尚未开始收音。"
-      case .connecting: return "正在连接 Osu Audio…"
-      case .waitingForAudio: return "广播已连接，等待声音。请切回网页或 App 播放内容。"
-      case .silent: return "广播已开启，收到的音频暂时是静音。若视频正在发声，内容可能限制收音。"
-      case .receiving: return "正在收音，字幕会持续更新。"
-      case .paused: return "系统广播已暂停，恢复后会继续收音。"
-      case .lost: return "与系统广播的连接已中断，请重新开始。"
-      case .stopped: return "广播已停止。准备好了就再开始。"
+      case .idle: return L10n.text("autoReady")
+      case .preparing: return L10n.text("preparingCapture")
+      case .needsBroadcast: return L10n.text("captureNotStarted")
+      case .connecting: return L10n.text("audioConnecting")
+      case .waitingForAudio: return L10n.text("audioWaiting")
+      case .silent: return L10n.text("audioSilent")
+      case .receiving: return L10n.text("audioReceiving")
+      case .paused: return L10n.text("audioPaused")
+      case .lost: return L10n.text("audioLost")
+      case .stopped: return L10n.text("audioStopped")
       }
     }
   }

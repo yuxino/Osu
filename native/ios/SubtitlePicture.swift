@@ -24,15 +24,28 @@ final class SubtitlePicture: NSObject, AVPictureInPictureSampleBufferPlaybackDel
   private var readiness: NSKeyValueObservation?
   var captionSize: CaptionSize = .standard { didSet { showStill() } }
   var showsOriginal = false { didSet { updateAccessibility(); showStill() } }
-  var original = "播放一段你想听懂的内容" { didSet { updateAccessibility() } }
-  var translated = "字幕会出现在这里" { didSet { updateAccessibility() } }
+  var original = L10n.text("previewEmpty") { didSet { updateAccessibility() } }
+  var translated = L10n.text("previewPlaceholder") { didSet { updateAccessibility() } }
   private var visibleOriginal: String {
     guard translationEnabled, showsOriginal else { return "" }
     guard let line = translationTrack.current else { return original }
     return sourceTrack.original(for: line) ?? ""
   }
+  func refreshLabels(inSession: Bool, ended: Bool) {
+    // Translate only the placeholders. Never replace a live or retained caption.
+    if inSession {
+      if sourceTrack.current == nil && !original.isEmpty { original = L10n.text("waitingAppAudio") }
+      if translationTrack.current == nil && translationEnabled && !translated.isEmpty { translated = L10n.text("waitingTranslation") }
+      updateAccessibility()
+      showStill()
+    } else if ended && !hasVisibleCaption {
+      resetLyrics(original: L10n.text("previewEmpty"), translated: L10n.text("previewPlaceholder"))
+    } else {
+      updateAccessibility()
+    }
+  }
   private func updateAccessibility() {
-    preview.accessibilityLabel = "字幕"
+    preview.accessibilityLabel = L10n.text("target")
     preview.accessibilityValue = translationEnabled ? [visibleOriginal, translated].filter { !$0.isEmpty }.joined(separator: "\n") : original
     preview.setNeedsDisplay()
   }
@@ -56,7 +69,7 @@ final class SubtitlePicture: NSObject, AVPictureInPictureSampleBufferPlaybackDel
       translated = ""
     }
     if !hasVisibleCaption {
-      resetLyrics(original: "播放一段你想听懂的内容", translated: "字幕会出现在这里")
+      resetLyrics(original: L10n.text("previewEmpty"), translated: L10n.text("previewPlaceholder"))
     }
   }
   func updateOriginal(_ text: String, id: String, final: Bool, stream: String? = nil) {
@@ -142,12 +155,12 @@ final class SubtitlePicture: NSObject, AVPictureInPictureSampleBufferPlaybackDel
     pip?.invalidatePlaybackState()
   }
   func start() {
-    guard !active || stopping else { onStatus?("字幕小窗已开启"); return }
+    guard !active || stopping else { onStatus?("pipOpened"); return }
     wantsPicture = true
     guard !stopping else { return }
     prime()
-    guard pip != nil else { onStatus?("此设备不支持画中画"); return }
-    onStatus?("正在准备字幕小窗。如果已有视频小窗，请先将视频恢复到原 App 内播放。")
+    guard pip != nil else { onStatus?("noPiP"); return }
+    onStatus?("pipPreparing")
     attemptStart()
   }
   private func attemptStart() {
@@ -213,14 +226,14 @@ final class SubtitlePicture: NSObject, AVPictureInPictureSampleBufferPlaybackDel
   func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
     guard pip === pictureInPictureController else { return }; starting = false
     if stopping { pictureInPictureController.stopPictureInPicture(); return }
-    onEvent?("started", nil); onStatus?("字幕小窗已开启")
+    onEvent?("started", nil); onStatus?("pipOpened")
   }
   func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
     guard pip === pictureInPictureController else { return }; starting = false
     if stopping { let restart = wantsPicture; releaseMedia(); if restart { start() }; return }
     // Transient failures (another video window active, session interrupted) are
     // retried by the render timer until the window becomes possible again.
-    onEvent?("failed", error); onStatus?("字幕小窗暂时无法启动，收音继续；条件允许时自动恢复。")
+    onEvent?("failed", error); onStatus?("pipRetry")
   }
   func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
     guard pip === pictureInPictureController else { return }
@@ -232,7 +245,7 @@ final class SubtitlePicture: NSObject, AVPictureInPictureSampleBufferPlaybackDel
     // The window was taken over (another app's video PiP) or dismissed. Keep
     // the media primed and re-acquire automatically; the render timer keeps
     // frames flowing so restored content is immediate.
-    onStatus?("字幕小窗已关闭，收音仍在继续。小窗可能自动恢复。")
+    onStatus?("pipClosed")
     preview.setNeedsDisplay(); attemptStart()
   }
   func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) { completionHandler(false) }

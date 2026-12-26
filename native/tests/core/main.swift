@@ -32,7 +32,7 @@ let export = try journal.export()
 check(try String(contentsOf: export, encoding: .utf8).contains("99"), "export includes most recent counters")
 check(!PairReadiness.needsDownload.canStart && !PairReadiness.unsupported.canStart && !PairReadiness.checking.canStart && !PairReadiness.requiresNewerOS.canStart, "unsupported/unprepared pairs cannot start")
 let translit = "hi-IN-translit"
-let localized = Locale(identifier: "zh-Hans")
+let localized = L10n.locale
 check(LanguageSelection.display(translit) == localized.localizedString(forIdentifier: translit)
       || LanguageSelection.display(translit) == LanguageSelection.display("hi-IN") + " · " + translit,
       "Speech variants retain either their system name or their base locale and exact identifier")
@@ -257,3 +257,14 @@ for invalid in [Data(islandData.dropLast()), try JSONEncoder().encode(IslandConf
 }
 let boundedIslandText = islandText(String(repeating: "👩🏽‍💻你好", count: 400))
 check(boundedIslandText.utf8.count <= 600 && !boundedIslandText.contains("�"), "island payload bounds multibyte text without corrupting Unicode")
+
+let interfaceCases = [("zh-HK", "zh-Hant"), ("zh-TW", "zh-Hant"), ("zh-SG", "zh-Hans"),
+                      ("pt-PT", "pt-BR"), ("th-TH", "th"), ("ar-SA", "ar"), ("fi-FI", "en")]
+for (tag, expected) in interfaceCases {
+  check(L10n.resolve("system", preferred: [tag]) == expected, "resolve interface language \(tag)")
+}
+check(L10n.resolve("system", preferred: ["fi-FI", "ko-KR"]) == "ko", "honor second supported system language")
+check(L10n.resolve("unsupported", preferred: ["en-US"]) == "en", "ignore unknown interface preference")
+check(L10n.resolve("ja", preferred: ["en-US"]) == "ja", "explicit interface preference survives relaunch")
+check(L10n.interpolate("{1} {0}", ["App", "{0}"], rtl: false) == "{0} App", "translated parameters are reordered only once")
+check(L10n.interpolate("{0}", ["Osu"], rtl: true) == "\u{2068}Osu\u{2069}", "bidirectional interpolation isolates provider names")

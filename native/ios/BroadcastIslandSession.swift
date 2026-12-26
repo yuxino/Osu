@@ -22,7 +22,7 @@ import Foundation
       DiagnosticStore.shared.record("island", "activities_disabled")
       throw Failure.activityUnavailable
     }
-    state = .init(original: "", translated: "等待翻译", status: "正在连接", showsOriginal: configuration.showsOriginal)
+    state = .init(original: "", translated: L10n.text("waitingTranslation"), status: L10n.text("connecting"), showsOriginal: configuration.showsOriginal)
     do {
       activity = try Activity.request(
         attributes: SubtitleActivityAttributes(sessionID: UUID().uuidString),
@@ -34,7 +34,7 @@ import Foundation
     }
     DiagnosticStore.shared.record("island", "extension_activity_started")
     client = makeClient?() ?? RealtimeClient()
-    client.onReady = { [weak self] in self?.state.status = "正在听"; self?.dirty = true }
+    client.onReady = { [weak self] in self?.state.status = L10n.text("listening"); self?.dirty = true }
     client.onSource = { [weak self] text, id, final in
       guard let self else { return }; self.source.update(text, id: id, final: final)
       self.state.original = islandText(self.source.current?.text ?? ""); self.dirty = true
@@ -58,7 +58,7 @@ import Foundation
     }
   }
   func append(_ data: Data) { guard !stopped else { return }; client.append(data) }
-  func pause(_ paused: Bool) { state.status = paused ? "广播已暂停" : "正在听"; dirty = true }
+  func pause(_ paused: Bool) { state.status = paused ? L10n.text("broadcastPaused") : L10n.text("listening"); dirty = true }
   func stop() {
     guard !stopped else { return }; stopped = true; work?.cancel(); work = nil; client.stop()
     Task { await activity.end(nil, dismissalPolicy: .immediate) }

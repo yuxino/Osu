@@ -58,12 +58,15 @@ After initial setup, run the host checks from the repository root. The IPA and s
 ```sh
 npm run typecheck
 scripts/test-native.sh
+python3 -B scripts/test-locales.py
 cargo test --manifest-path native/rust/Cargo.toml --offline --locked
 native/rust/test-bridge.sh
 python3 -B scripts/test-ipa.py
 bundle exec ruby -c scripts/configure-ios-prototype.rb
 git diff --check
 ```
+
+Edit interface copy in `native/locales/<language>.json`. Keep the key set, numbered placeholders and intentional line breaks in sync. After `npm run ios:configure`, pass a built `.app` or unsigned `.ipa` to `python3 -B scripts/test-locales.py` to check the compiled tables in all three bundles and the speech permission string. The app language override stays in the host. Extensions and iOS permission dialogs use system localization. Speech and caption choices belong to the selected service.
 
 The Swift checks exercise capture state, audio queues and Alibaba pairing. The Rust tests cover OpenAI alignment, Gemini turn boundaries and Apple revisions. The bridge test links the production Swift wrapper to a macOS build of the Rust library and exercises all three paths with synthetic text.
 

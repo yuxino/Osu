@@ -9,7 +9,7 @@ enum CaptionSize: Int, CaseIterable {
     return Self(rawValue: value) ?? .standard
   }
   var title: String {
-    switch self { case .small: return "小"; case .standard: return "标准"; case .large: return "大" }
+    switch self { case .small: return L10n.text("small"); case .standard: return L10n.text("standard"); case .large: return L10n.text("large") }
   }
   var pointSize: CGFloat {
     switch self { case .small: return 54; case .standard: return 66; case .large: return 80 }
@@ -72,7 +72,7 @@ enum LyricsPainter {
   }
 
   private static func text(_ value: String, rect: CGRect, fontSize: CGFloat, weight: UIFont.Weight, opacity: CGFloat) {
-    let paragraph = NSMutableParagraphStyle(); paragraph.alignment = .left; paragraph.lineBreakMode = .byWordWrapping; paragraph.lineSpacing = 8
+    let paragraph = NSMutableParagraphStyle(); paragraph.alignment = .natural; paragraph.lineBreakMode = .byWordWrapping; paragraph.lineSpacing = 8
     let font = UIFontMetrics.default.scaledFont(for: .systemFont(ofSize: fontSize, weight: weight), maximumPointSize: fontSize * 1.5)
     var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor(white: 1, alpha: opacity), .paragraphStyle: paragraph]
     let visible = String(value.suffix(400)).trimmingCharacters(in: .whitespacesAndNewlines)

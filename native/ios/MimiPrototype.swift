@@ -4,6 +4,9 @@ import React
 @objc(MimiPrototype)
 class MimiPrototype: NSObject {
   @objc static func requiresMainQueueSetup() -> Bool { true }
+  @objc func constantsToExport() -> [AnyHashable: Any] {
+    ["tagline": L10n.text("tagline"), "openCaptions": L10n.text("openCaptions"), "iphoneOnly": L10n.text("iphoneOnly")]
+  }
   @objc func open() {
     DispatchQueue.main.async {
       guard let root = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
