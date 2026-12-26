@@ -58,6 +58,17 @@ check(((auto["session"] as? [String: Any])?["input_audio_transcription"] as? [St
 check(!AlibabaProtocol.valid(source: "ja", target: "ja") && !AlibabaProtocol.valid(source: "unsupported", target: "zh"), "invalid cloud selections rejected")
 let draft = try AlibabaProtocol.decode(Data("{\"type\":\"conversation.item.input_audio_transcription.text\",\"item_id\":\"one\",\"text\":\"今日\",\"stash\":\"は\"}".utf8))
 check(draft == .source("今日は", "one", false), "cloud drafts replace confirmed text plus stash")
+let created = try AlibabaProtocol.decode(packet(["type": "conversation.item.created", "item": ["id": "output-a"], "previous_item_id": "a"]))
+check(created == .itemCreated("output-a", previousID: "a"), "nested response item keeps the provider link to the spoken sentence")
+for type in ["response.text.text", "response.audio_transcript.text", "response.text.done", "response.audio_transcript.done"] {
+  let final = type.hasSuffix(".done")
+  let reply = try AlibabaProtocol.decode(packet(["type": type, "item_id": "output-a", "response_id": "request", type == "response.audio_transcript.done" ? "transcript" : "text": "合成", "stash": "。"]))
+  check(reply == .translation(final ? "合成" : "合成。", "request", final, itemID: "output-a"), "\(type) distinguishes response IDs from item IDs")
+}
+do {
+  _ = try AlibabaProtocol.decode(packet(["type": "conversation.item.created", "item": ["id": String(repeating: "长", count: 50)]]))
+  check(false, "oversized nested ID accepted")
+} catch AlibabaProtocol.Failure.oversized { check(true, "nested identifiers use the same UTF-8 size limit") }
 check(try AlibabaProtocol.decode(Data("{\"type\":\"error\",\"error\":{\"code\":\"SECRET_KEY\",\"message\":\"SECRET_TRANSCRIPT\"}}".utf8)) == .failure(.service), "cloud error messages and arbitrary codes are discarded")
 var audioQueue = BoundedAudioQueue()
 audioQueue.append(Data(repeating: 1, count: 32000)); audioQueue.append(Data(repeating: 2, count: 32000))
@@ -104,6 +115,11 @@ do { try backlog.append(Data([2, 3])); check(false, "PCM overflow must throw") }
 check(backlog.count == 64000, "overflow neither corrupts nor silently replaces queued audio")
 backlog.clear(); check(backlog.take() == nil, "stopping clears pending PCM")
 let delivery = PCMDeliveryBuffer()
+let coalesced = PCMDeliveryBuffer()
+let firstChunk = Data(repeating: 1, count: 3200), secondChunk = Data(repeating: 2, count: 3200)
+check(coalesced.append(firstChunk) == .schedule && coalesced.append(secondChunk) == .buffered &&
+      coalesced.next() == firstChunk + secondChunk && coalesced.next() == nil,
+      "two 100 ms packets may share one callback without losing or reordering PCM")
 var delivered = Data()
 var scheduledOnce = true
 for index in 0..<60 {
@@ -146,6 +162,50 @@ lyrics = LyricTrack()
 check(lyrics.current == nil && lyrics.previous == nil, "restart clears previous-session lyric history")
 lyrics.update("无编号首句", id: "", final: true)
 check(!lyrics.update("无编号后续句", id: "", final: true) && lyrics.current?.text == "无编号后续句", "missing IDs degrade to live text instead of freezing after a final")
+
+// Interleaved DashScope cases adapted from Mimi's live_pair_aligner/tests.rs.
+var aligner = LivePairAligner(), sources = LyricTrack(), translations = LyricTrack()
+let a = aligner.sourceID("a"), b = aligner.sourceID("b")
+aligner.created(itemID: "output-a", previousID: "a")
+aligner.created(itemID: "output-b", previousID: "b")
+let outputA = aligner.translationID(itemID: "output-a", responseID: "request")!
+let outputB = aligner.translationID(itemID: "output-b", responseID: "request")!
+check(outputA == a && outputB == b && a != b, "provider item links determine ownership even with a repeated request ID")
+var earlySources = LyricTrack(), earlyReplies = LyricTrack()
+earlySources.update("First", id: a, final: true)
+earlyReplies.updateTranslation("第二", id: outputB, final: true, sources: earlySources)
+check(earlySources.original(for: earlyReplies.current!) == nil, "a translation before its source cannot borrow the first line")
+earlyReplies.updateTranslation("第一", id: outputA, final: true, sources: earlySources)
+earlySources.update("Second", id: b, final: true)
+check(earlyReplies.restoreSourceOrder(earlySources) && earlyReplies.current?.text == "第二" && earlyReplies.previous?.text == "第一", "source order repairs reversed delivery even if both translations were final")
+sources.update("First", id: a, final: false)
+sources.update("Second", id: b, final: false)
+translations.updateTranslation("第一", id: outputA, final: false, sources: sources)
+check(sources.original(for: translations.current!) == "First", "late translation A never borrows the newer source B")
+sources.update("First.", id: a, final: true)
+check(sources.original(for: translations.current!) == "First.", "late source A can correct its own visible pair")
+translations.updateTranslation("第二", id: outputB, final: true, sources: sources)
+translations.updateTranslation("第一。", id: outputA, final: true, sources: sources)
+check(translations.current?.text == "第二" && translations.previous?.text == "第一。" && sources.original(for: translations.current!) == "Second", "late final only updates its previous line")
+translations = LyricTrack()
+translations.updateTranslation("第二", id: outputB, final: true, sources: sources)
+check(!translations.updateTranslation("第一", id: outputA, final: true, sources: sources) && translations.current?.text == "第二", "A arriving for the first time cannot roll B back")
+sources.update("Third", id: aligner.sourceID("c"), final: true)
+check(!translations.updateTranslation("第一", id: outputA, final: true, sources: sources) && translations.current?.text == "第二", "retired sources cannot start a new translation")
+sources.update("Fourth", id: aligner.sourceID("d"), final: true)
+check(sources.original(for: translations.current!) == nil, "a forgotten source is omitted instead of substituted")
+check(aligner.translationID(itemID: "orphan", responseID: "a") == nil, "a known orphan never falls back to the request ID")
+check(aligner.translationID(itemID: "", responseID: "a") != a, "legacy response IDs cannot collide with source IDs")
+check(aligner.translationID(itemID: "", responseID: "") == "", "unstamped translations retain live replacement")
+sources.update("Unstamped", id: "", final: true)
+translations.updateTranslation("未编号", id: "", final: true, sources: sources)
+check(sources.original(for: translations.current!) == "Unstamped", "unstamped streams retain bilingual captions")
+sources.update("未编号", id: "", final: true)
+check(sources.original(for: translations.current!) == nil, "identical text is not rendered twice")
+for index in 0..<64 { aligner.created(itemID: "item-\(index)", previousID: "s-\(index)") }
+check(aligner.translationID(itemID: "output-b", responseID: "") == nil && aligner.translationID(itemID: "item-0", responseID: "") != nil, "the last 64 links survive without storing captions")
+aligner = LivePairAligner()
+check(aligner.translationID(itemID: "item-0", responseID: "") == nil, "a new connection cannot inherit old ownership")
 
 let islandConfiguration = IslandConfiguration(key: "wire", credential: "test-credential", source: "auto", target: "zh", showsOriginal: true)
 let islandData = try JSONEncoder().encode(islandConfiguration)

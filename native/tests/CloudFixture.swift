@@ -12,6 +12,7 @@ import Network
   private(set) var closed = false
   var acknowledgeSetup = true, acknowledgeFinish = true
   var onClose: (() -> Void)?
+  var onAudio: ((Data) -> Void)?
   func send(_ text: String) async throws {
     guard !closed else { throw AlibabaProtocol.Failure.transport }
     let object = try JSONSerialization.jsonObject(with: Data(text.utf8)) as! [String: Any]
@@ -19,7 +20,8 @@ import Network
     if object["type"] as? String == "session.finish" { sentFinish += 1; if acknowledgeFinish { push(["type": "session.finished"]) } }
     if object["type"] as? String == "input_audio_buffer.append" {
       sentAudio += 1
-      sentBytes += Data(base64Encoded: object["audio"] as? String ?? "")?.count ?? 0
+      guard let audio = Data(base64Encoded: object["audio"] as? String ?? "") else { throw AlibabaProtocol.Failure.invalidEvent }
+      sentBytes += audio.count; onAudio?(audio)
       if streamingLyrics { replyWithLyrics() }
       else {
         push(["type": "conversation.item.input_audio_transcription.completed", "item_id": "test1", "transcript": "こんにちは"])
@@ -40,7 +42,7 @@ import Network
     push(["type": final ? "conversation.item.input_audio_transcription.completed" : "conversation.item.input_audio_transcription.text", "item_id": id, final ? "transcript" : "text": sourceText])
     push(["type": final ? "response.text.done" : "response.text.text", "response_id": id, "text": targetText])
   }
-  private func push(_ object: [String: Any]) {
+  fileprivate func push(_ object: [String: Any]) {
     let data = try! JSONSerialization.data(withJSONObject: object)
     if let waiting { self.waiting = nil; waiting.resume(returning: data) } else { messages.append(data) }
   }
@@ -209,19 +211,37 @@ import Network
       guard try !CloudCredentialStore.isPresent(service: service) else { completion(false, "keychain_remove"); return }
     } catch { completion(false, "keychain_test_failed"); return }
     let socket = FixtureRealtimeSocket(); let client = AlibabaClient(factory: { _ in socket }); self.client = client
-    var ready = false, sources = 0, translations = 0
-    client.onSource = { _, id, final in if final && id == "test1" { sources += 1 } }
-    client.onTranslation = { _, id, final in if final && id == "response1" { translations += 1 } }
+    let picture = SubtitlePicture()
+    picture.showsOriginal = true
+    var ready = false, sources: [String] = [], captions: [String] = []
+    client.onSource = { text, id, final in
+      picture.updateOriginal(text, id: id, final: final)
+      if final { sources.append(id) }
+    }
+    client.onTranslation = { text, id, final in
+      picture.updateTranslation(text, id: id, final: final)
+      captions.append(picture.preview.accessibilityValue ?? "")
+    }
     client.onFailure = { _ in completion(false, "fixture_client_failed") }
     client.onReady = { [weak self, weak client] in
       guard let self, let client else { return }; ready = true
+      // B starts before A is translated. Unknown and repeated outputs must
+      // not displace either pair. The normal audio reply uses only response_id.
+      for id in ["a", "b"] {
+        socket.push(["type": "conversation.item.input_audio_transcription.completed", "item_id": id, "transcript": id])
+        socket.push(["type": "conversation.item.created", "item": ["id": "out-" + id], "previous_item_id": id])
+      }
+      for id in ["a", "unknown", "b", "a"] {
+        socket.push(["type": "response.text.done", "item_id": "out-" + id, "response_id": "request", "text": id.uppercased()])
+      }
       // Finish before flush starts: pre-ready queued audio must precede session.finish.
       client.finish { confirmed in
         client.append(Data([0, 0]))
         Task { @MainActor in
           try? await Task.sleep(nanoseconds: 200_000_000)
           self.done = true; self.client = nil
-          completion(confirmed && ready && sources == 1 && translations == 1 && socket.sentAudio == 1 && socket.sentFinish == 1, "keychain_and_cloud_readiness_final_drain_stop")
+          let paired = sources == ["source:a", "source:b", "source:test1"] && captions == ["a\nA", "b\nB", "你好"]
+          completion(confirmed && ready && paired && socket.sentAudio == 1 && socket.sentFinish == 1, "keychain_cloud_pairing_and_final_drain_stop")
         }
       }
       client.append(Data([0, 0]))
@@ -250,15 +270,26 @@ import Network
       client.stop(); client.append(Data([0, 1]))
       guard ready == 1 && sources == 1 && failures == 0 && old.sentAudio == 0 && fresh.sentAudio == 1 else { completion(false, "restart_generation"); return }
 
-      // A stalled setup may buffer at most two seconds, then closes once.
+      // While setup stalls, retain only the newest two seconds. The same
+      // connection must send those chunks in order as soon as setup completes.
       let blocked = FixtureRealtimeSocket(); blocked.acknowledgeSetup = false
       let overloaded = AlibabaClient(factory: { _ in blocked }); retained = overloaded
-      var overloads = 0
-      overloaded.onFailure = { if $0 == .overload { overloads += 1 } }
+      var errors = 0, resumed = false, delivered: [Data] = []
+      blocked.onAudio = { delivered.append($0) }
+      overloaded.onFailure = { _ in errors += 1 }
+      overloaded.onReady = { resumed = true }
       try? overloaded.start(key: "fixture-only", source: "ja", target: "zh")
-      overloaded.append(Data(repeating: 0, count: 32768)); overloaded.append(Data(repeating: 0, count: 32768))
+      let chunks = [UInt8(1), 2, 3].map { Data(repeating: $0, count: 32000) }
+      chunks.forEach { overloaded.append($0) }
       try? await Task.sleep(nanoseconds: 100_000_000)
-      guard overloads == 1 && blocked.sentAudio == 0 else { completion(false, "bounded_backpressure"); return }
+      guard errors == 0, !blocked.closed, !resumed, blocked.sentAudio == 0 else { completion(false, "stalled_handshake"); return }
+      blocked.push(["type": "session.updated"])
+      let resumeDeadline = Date().addingTimeInterval(3)
+      while blocked.sentAudio < 2 && Date() < resumeDeadline { try? await Task.sleep(nanoseconds: 20_000_000) }
+      guard resumed, !blocked.closed, errors == 0, delivered == Array(chunks.suffix(2)), blocked.sentBytes == 64000 else {
+        overloaded.stop(); completion(false, "bounded_backpressure"); return
+      }
+      overloaded.stop()
 
       // A server that never confirms finish cannot leave an invisible session open.
       let silent = FixtureRealtimeSocket(); silent.acknowledgeFinish = false

@@ -2,13 +2,19 @@
 
 ## 配置与使用
 
-在首页「设置」选择阿里云引擎，打开密钥管理，输入阿里云百炼北京地域 API Key。密钥仅保存到该安装环境的系统钥匙串，不会读取桌面 Mimi 的凭据。可在同一界面移除；模拟器与手机配置互不共享。
+在首页选择「阿里云同传」，点「添加阿里云密钥」，输入阿里云百炼北京地域 API Key。密钥仅保存到该安装环境的系统钥匙串，不会读取桌面 Mimi 的凭据。可在同一界面移除；模拟器与手机配置互不共享。
 
-开始云端会话意味着将采集到的 App 音频上传给阿里云并产生账户用量。云端数据处理以服务商规则为准；本 App 不落盘音频、字幕、密钥或服务端原始错误消息。默认使用阿里云自动识别原文并翻译成中文，首页始终提示云端上传与计费。Apple 本地模式可在设置中选择，但需要手动指定声音语言。
+开始云端会话意味着将采集到的 App 音频上传给阿里云并产生账户用量。云端数据处理以服务商规则为准；本 App 不落盘音频、字幕、密钥或服务端原始错误消息。默认使用阿里云自动识别原文并翻译成中文，首页始终提示云端上传与计费。Apple 本地模式可在首页选择，但需要手动指定声音语言。
 
 使用固定模型 `qwen3.5-livetranslate-flash-realtime`，北京 DashScope WebSocket，16 kHz 单声道 PCM16，与桌面 Mimi 低延迟方案一致。源语言自动/中/英/日/韩；目标中/英/日。显式相同源与目标不能启动；仅显示原文使用 Apple 模式。
 
-点「开始听」后显示 Osu Audio 系统广播入口；收到广播音频后才连接云端，等待系统确认时不会提前建立云端会话。收到真实广播连接后才开启字幕小窗；普通页面不启动媒体。停止或关闭字幕窗会立即停止采集，不自动重连。发送缓存限制约两秒；拥塞、超时或服务错误会停止，需手动重试。停止时发送已排队音频和 session.finish，等待约八秒收取最后结果与 session.finished（每秒检查一次超时）；立即结束、超时或网络中断仍可能丢失末句。原文和译文分别更新，云端译文按句子滚动，不提供逐句配对历史。
+首页「播放示例」使用预先写好的文字，不请求系统广播，也不连接云端。设置里的同传测试会向阿里云发送合成语音并产生用量。
+
+点「开始听」后，在系统面板选择 Osu Audio 并开始广播。广播连接成功后，Osu 才连接云端并开启字幕小窗。另一款 App 的画中画可能占用小窗，收音和计费仍会继续。结束时回到 Osu 点「停止」。
+
+发送队列保留最近约两秒的音频，拥塞时丢弃更早的数据。传输中断或超时时，广播仍在连接的情况下最多重试三次。停止时关闭收音，发送排队中的音频与 `session.finish`，等候最后结果和 `session.finished` 约八秒。立即结束、超时或断网仍可能丢失末句。
+
+原文和译文通过 `conversation.item.created` 中的 `item.id` 和 `previous_item_id` 关联，只保留有限数量的标识。原文与译文相同时仅显示一行。只有 `response_id` 的旧事件保留译文，不按到达先后猜测原文。重连成功后重新配对，字幕不会写入历史记录。
 
 ## 模拟器测试
 
@@ -33,6 +39,6 @@ scripts/test-simulator.sh SIMULATOR_UDID --verify-transport
 
 - [阿里云客户端事件](https://www.alibabacloud.com/help/en/model-studio/live-translator-client-events)
 - [阿里云服务端事件](https://www.alibabacloud.com/help/en/model-studio/live-translator-server-events)
-- 桌面 Mimi：`src-tauri/src/core/protocols/live_translate.rs`、`src-tauri/src/clients/live_translate_client.rs`。
+- [Mimi 的双语配对实现](https://github.com/yuxino/Mimi/blob/cb5e69ee6cedaa196bb84611e57f13092b0d4b5a/shared/mimi-core/src/live_pair_aligner.rs)（MIT，Copyright © 2026 yuxino）。
 
-当前交付为源码预览版。已完成开发签名真机安装；没有 TestFlight/App Store 发布，其他设备需使用自己的 Apple 开发签名安装。
+当前公开提供源码预览版，尚未通过 TestFlight 或 App Store 发布。[早期版本的真机记录](acceptance/2026-09-19.md)仅适用于当时的构建。自行安装时请为主 App 和两个扩展[配置签名](../CONTRIBUTING.md#build-an-unsigned-ipa-for-personal-testing)。

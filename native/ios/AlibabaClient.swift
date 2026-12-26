@@ -50,6 +50,7 @@ import Foundation
   private var finishAt: Date?
   private var finishCompletion: ((Bool) -> Void)?
   private var sourceGate = CloudPreviewGate(), translationGate = CloudPreviewGate()
+  private var aligner = LivePairAligner()
   init(factory: ((String) -> RealtimeSocket)? = nil) { self.factory = factory ?? { DashScopeSocket(key: $0) } }
   func start(key: String, source: String, target: String) throws {
     stop()
@@ -66,8 +67,15 @@ import Foundation
           guard let self, self.active, self.generation == epoch else { return }
           switch try AlibabaProtocol.decode(data) {
           case .ready: if !self.ready { self.ready = true; self.onReady?(); self.flush() }
-          case .source(let text, let id, let final): if self.ready && self.sourceGate.accept(id: id, final: final) && !text.isEmpty { self.onSource?(text, id, final) }
-          case .translation(let text, let id, let final): if self.ready && self.translationGate.accept(id: id, final: final) && !text.isEmpty { self.onTranslation?(text, id, final) }
+          case .itemCreated(let itemID, let previousID):
+            if self.ready { self.aligner.created(itemID: itemID, previousID: previousID) }
+          case .source(let text, let itemID, let final):
+            guard self.ready else { continue }
+            let id = self.aligner.sourceID(itemID)
+            if self.sourceGate.accept(id: id, final: final) && !text.isEmpty { self.onSource?(text, id, final) }
+          case .translation(let text, let responseID, let final, let itemID):
+            guard self.ready, let id = self.aligner.translationID(itemID: itemID, responseID: responseID) else { continue }
+            if self.translationGate.accept(id: id, final: final) && !text.isEmpty { self.onTranslation?(text, id, final) }
           case .failure(let failure): self.fail(failure); return
           case .finished: if self.finishRequested { self.completeFinish(true) } else { self.fail(.transport) }; return
           case .ignored: break
@@ -127,6 +135,7 @@ import Foundation
     }
   }
   func stop() {
+    aligner = LivePairAligner()
     finishRequested = false; finishSent = false; finishAt = nil; finishCompletion = nil
     generation += 1; active = false; ready = false; sending = false
     receiveWork?.cancel(); sendWork?.cancel(); healthWork?.cancel(); receiveWork = nil; sendWork = nil; healthWork = nil

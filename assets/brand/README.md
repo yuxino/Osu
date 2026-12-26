@@ -1,4 +1,12 @@
-# Osu character mark
+# Osu artwork
+
+The current portrait and app badge were illustrated with OpenAI image generation on 2026-12-26, using Osu’s original portrait as the character reference. Both preserve the tilted head, palm under the cheek, low forest-green curls, green eyes, white frilled headband and burgundy bow. A sage ring and handwritten name distinguish the full badge from the small transparent portrait.
+
+- `osu-icon.png` is the 1024 × 1024 opaque RGB iOS icon. The website uses a 180 px export for the Apple touch icon.
+- `osu-portrait.png` is the 1254 × 1254 transparent portrait used in the app header and subtitle signature. The website keeps the same source PNG and exports smaller images for display.
+- `osu-web.png` is a 192 × 192 export of the badge with rounded corners for the website and both READMEs.
+
+## Original artwork
 
 Created on 2026-09-19 with the built-in image generation tool, using the user's supplied green-haired maid illustration as a character reference. The reference image is not included in this repository.
 
@@ -9,7 +17,7 @@ The product name is **Osu**, as confirmed by the user. The original prompts and 
 
 The dark green hair, green eyes, white frills and muted burgundy bow come from the supplied character. The application interface remains neutral black, white and gray. The mark has no lettering so the face stays recognizable at icon size.
 
-## Generation prompts
+## Original generation prompts
 
 ### Transparent character
 

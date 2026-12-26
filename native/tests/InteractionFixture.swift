@@ -5,17 +5,29 @@ import UIKit
   private var key: String?
   private var failNextSave = true
   private var saves = 0
+  private var broadcasts = 0
+  private var cloudClients = 0
   func controller() -> MimiPrototypeController {
     UserDefaults.standard.set(true, forKey: "osu.automaticLanguageDefaultsV1")
     UserDefaults.standard.set("alibaba", forKey: "mimi.engine")
     UserDefaults.standard.set("auto", forKey: "mimi.alibaba.source")
     UserDefaults.standard.set("zh", forKey: "mimi.alibaba.target")
     UserDefaults.standard.set(false, forKey: "osu.showOriginalSubtitles")
-    return MimiPrototypeController(readCloudCredential: { [self] in key }, saveCloudCredential: { [self] value in
+    UserDefaults.standard.removeObject(forKey: CaptionSize.preference)
+    return MimiPrototypeController(makeCloudClient: { [self] in
+      cloudClients += 1
+      return AlibabaClient(factory: { _ in FixtureRealtimeSocket() })
+    }, readCloudCredential: { [self] in key }, saveCloudCredential: { [self] value in
       saves += 1
       if failNextSave { failNextSave = false; throw CloudCredentialStore.Failure.unavailable }
       key = value
-    }, removeCloudCredential: { [self] in key = nil }, requestBroadcast: { true })
+    }, removeCloudCredential: { [self] in key = nil }, requestBroadcast: { [self] in broadcasts += 1; return true })
+  }
+  func showExample(in controller: MimiPrototypeController) throws {
+    let play: UIButton = try find("home.example", in: controller.view)
+    let original: UIButton = try find("home.original", in: controller.view)
+    play.sendActions(for: .touchUpInside)
+    original.sendActions(for: .touchUpInside)
   }
   func run(_ controller: MimiPrototypeController, completion: @escaping (Bool, String) -> Void) {
     Task { @MainActor in
@@ -32,8 +44,38 @@ import UIKit
         guard primary.convert(primary.bounds, to: controller.view) == frame, controller.view.safeAreaLayoutGuide.layoutFrame.contains(settings.convert(settings.bounds, to: controller.view)) else { throw fail("actions_scroll_away") }
         scroll.contentOffset = .zero
 
+        let service: UISegmentedControl = try find("home.engine", in: controller.view)
+        let sizes: UISegmentedControl = try find("home.captionSize", in: controller.view)
+        let demo: UIView = try find("example.captions", in: controller.view)
+        let live: UIView = try find("live.captions", in: controller.view)
+        let previous = live.accessibilityValue
+        guard sizes.selectedSegmentIndex == CaptionSize.standard.rawValue, service.selectedSegmentIndex == 0 else { throw fail("wrong_defaults") }
+        try showExample(in: controller)
+        guard live.isHidden, !demo.isHidden, demo.accessibilityValue == "次は、海の見える駅です。\n下一站，能看见海。" else { throw fail("wrong_example") }
+        controller.view.layoutIfNeeded()
+        for id in ["home.example", "home.original"] {
+          let action: UIButton = try find(id, in: controller.view)
+          guard let label = action.titleLabel, action.bounds.height >= 44,
+                label.bounds.width + 1 >= label.intrinsicContentSize.width,
+                label.bounds.height <= ceil(label.font.lineHeight) + 1 else { throw fail("wrapped_or_clipped_\(id)") }
+        }
+        sizes.selectedSegmentIndex = CaptionSize.large.rawValue
+        sizes.sendActions(for: .valueChanged)
+        guard CaptionSize.saved(in: .standard) == .large else { throw fail("size_not_saved") }
+        try await wait { demo.accessibilityValue?.contains("请看右边的车窗。") == true }
+        guard broadcasts == 0, cloudClients == 0, saves == 0 else { throw fail("example_used_live_service") }
+        try press("结束示例", in: controller.view)
+        guard demo.isHidden, !live.isHidden, live.accessibilityValue?.contains(previous ?? "missing") == true else { throw fail("live_preview_replaced") }
+        let original: UIButton = try find("home.original", in: controller.view)
+        original.sendActions(for: .touchUpInside)
+        service.selectedSegmentIndex = 1; service.sendActions(for: .valueChanged)
+        guard UserDefaults.standard.string(forKey: "mimi.engine") == "apple" else { throw fail("local_not_selected") }
+        service.selectedSegmentIndex = 0; service.sendActions(for: .valueChanged)
+        guard UserDefaults.standard.string(forKey: "mimi.engine") == "alibaba", broadcasts == 0, cloudClients == 0 else { throw fail("engine_side_effect") }
+        try press("播放示例", in: controller.view)
         primary.sendActions(for: .touchUpInside)
         try await wait { controller.presentedViewController is UINavigationController }
+        guard demo.isHidden, !live.isHidden else { throw fail("example_over_key_entry") }
         let editor = (controller.presentedViewController as! UINavigationController).topViewController!
         let input: UITextField = try find("credential.input", in: editor.view)
         let save: UIButton = try find("credential.save", in: editor.view)
@@ -49,7 +91,6 @@ import UIKit
         try await wait { controller.presentedViewController == nil }
         guard key == "fixture-only-key", saves == 2, input.text == "", primary.configuration?.title == "开始听" else { throw fail("save_retry_did_not_update_home") }
 
-        let original: UIButton = try find("home.original", in: controller.view)
         original.sendActions(for: .touchUpInside)
         settings.sendActions(for: .touchUpInside)
         try await wait { controller.presentedViewController != nil }
@@ -79,7 +120,7 @@ import UIKit
         try await wait { page.presentedViewController == nil }
         try press("完成", in: page.view)
         try await wait { controller.presentedViewController == nil }
-        completion(true, "pinned_actions_invalid_key_failed_save_retry_cancel_original_sync_removal_confirmation")
+        completion(true, "offline_example_size_engine_switch_pinned_actions_invalid_key_failed_save_retry_cancel_original_sync_removal_confirmation")
       } catch { completion(false, (error as NSError).domain) }
     }
   }

@@ -28,7 +28,13 @@ private struct LanguageDownloadView: View {
 
 final class MimiPrototypeController: UIViewController {
   private var engine: SubtitleEngine = .alibaba
-  private let engineButton = UIButton(type: .system)
+  private let engineSwitch = UISegmentedControl(items: ["阿里云同传", "Apple 本地"])
+  private let captionSizes = UISegmentedControl(items: CaptionSize.allCases.map(\.title))
+  private let example = CaptionExample()
+  private var exampleButton: UIButton!
+  private let previewTitle = UILabel()
+  private let previewHeading = UIStackView()
+  private var previewActionWidths: [NSLayoutConstraint] = []
   private var keyButton: UIButton!
   private var localRefreshButton: UIButton!
   private var cloud: AlibabaClient?
@@ -117,6 +123,7 @@ final class MimiPrototypeController: UIViewController {
     self.requestBroadcast = requestBroadcast
     self.picture = picture; self.backgroundTasks = backgroundTasks ?? .application
     super.init(nibName: nil, bundle: nil)
+    picture.captionSize = .saved(in: .standard)
     picture.showsOriginal = UserDefaults.standard.bool(forKey: "osu.showOriginalSubtitles")
   }
   required init?(coder: NSCoder) { fatalError("Use init()") }
@@ -138,7 +145,11 @@ final class MimiPrototypeController: UIViewController {
     for name in [UIApplication.didEnterBackgroundNotification, UIApplication.didBecomeActiveNotification, AVAudioSession.interruptionNotification, UIContentSizeCategory.didChangeNotification] {
       observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
         guard let self else { return }
-        if note.name == UIContentSizeCategory.didChangeNotification { self.picture.showStill(); return }
+        if note.name == UIContentSizeCategory.didChangeNotification {
+          MainActor.assumeIsolated { self.picture.showStill(); self.example.picture.showStill() }
+          return
+        }
+        if note.name == UIApplication.didEnterBackgroundNotification { self.stopExample() }
         if note.name == AVAudioSession.interruptionNotification {
           // The broadcast and cloud session are independent of the render
           // session; keep capture alive and let the window re-acquire itself.
@@ -167,6 +178,10 @@ final class MimiPrototypeController: UIViewController {
   }
   deinit { observers.forEach(NotificationCenter.default.removeObserver); catalogTask?.cancel() }
   override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); if !running { picture.showStill() } }
+  override func viewWillLayoutSubviews() {
+    super.viewWillLayoutSubviews()
+    updateLanguageLayout()
+  }
   override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); picture.layout() }
   private func label(_ text: String, size: CGFloat, weight: UIFont.Weight = .regular) -> UILabel {
     let l = UILabel(); l.text = text; l.numberOfLines = 0
@@ -224,22 +239,51 @@ final class MimiPrototypeController: UIViewController {
     footer.setContentCompressionResistancePriority(.required, for: .vertical)
     NSLayoutConstraint.activate([footer.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12), footer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24), footer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24)])
 
-    let stack = pageStack(in: view, top: 32, below: header, above: footer); stack.spacing = 24
+    let stack = pageStack(in: view, top: 22, below: header, above: footer); stack.spacing = 18
     phaseTitle.font = UIFont.preferredFont(forTextStyle: .title1); phaseTitle.adjustsFontForContentSizeCategory = true; phaseTitle.numberOfLines = 0; phaseTitle.accessibilityTraits.insert(.header); stack.addArrangedSubview(phaseTitle)
-    status.numberOfLines = 0; status.font = UIFont.preferredFont(forTextStyle: .subheadline); status.adjustsFontForContentSizeCategory = true; status.textColor = .secondaryLabel; status.text = "开启后回到视频 App，字幕会逐句出现在小窗里。"; stack.addArrangedSubview(status); stack.setCustomSpacing(10, after: phaseTitle)
+    status.numberOfLines = 0; status.font = UIFont.preferredFont(forTextStyle: .subheadline); status.adjustsFontForContentSizeCategory = true; status.textColor = .secondaryLabel
+    status.text = engine == .alibaba && (try? readCloudCredential()) == nil ? "先试试文字示例，无需密钥，也不会收音。" : "开始广播后，回到原来的 App 继续播放。"
+    stack.addArrangedSubview(status); stack.setCustomSpacing(10, after: phaseTitle)
+    engineSwitch.accessibilityIdentifier = "home.engine"
+    engineSwitch.accessibilityLabel = "处理方式"
+    engineSwitch.addTarget(self, action: #selector(engineChanged), for: .valueChanged)
+    stack.addArrangedSubview(engineSwitch)
+    stack.setCustomSpacing(12, after: engineSwitch)
     configureChoice(sourceButton); configureChoice(targetButton)
+    sourceButton.accessibilityIdentifier = "home.source"
+    targetButton.accessibilityIdentifier = "home.target"
     languageRow.spacing = 10; languageRow.addArrangedSubview(sourceButton); languageRow.addArrangedSubview(targetButton)
-    updateLanguageLayout(); stack.addArrangedSubview(languageRow)
-    let previewTitle = label("字幕预览", size: 15, weight: .medium); previewTitle.textColor = .secondaryLabel
-    originalButton = button("", #selector(toggleOriginal)); originalButton.configuration = .plain(); originalButton.tintColor = .label; originalButton.configuration?.imagePadding = 6; originalButton.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: 14); originalButton.accessibilityIdentifier = "home.original"
-    originalButton.setContentHuggingPriority(.required, for: .horizontal)
-    let previewHeading = UIStackView(arrangedSubviews: [previewTitle, originalButton]); previewHeading.alignment = .center; previewHeading.spacing = 16
-    stack.addArrangedSubview(previewHeading); stack.setCustomSpacing(10, after: previewHeading)
-    picture.original = "播放一段你想听懂的内容"; picture.translated = "字幕会出现在这里"
-    stack.addArrangedSubview(picture.preview); picture.preview.heightAnchor.constraint(equalTo: picture.preview.widthAnchor, multiplier: LyricsPainter.aspect).isActive = true
+    stack.addArrangedSubview(languageRow)
+    previewTitle.font = .preferredFont(forTextStyle: .subheadline)
+    previewTitle.adjustsFontForContentSizeCategory = true
+    previewTitle.textColor = .secondaryLabel
+    previewTitle.numberOfLines = 0
+    exampleButton = previewAction("home.example", #selector(toggleExample))
+    exampleButton.accessibilityHint = "离线日语字幕示例，不会收音或使用翻译服务。"
+    originalButton = previewAction("home.original", #selector(toggleOriginal))
+    let actions = UIStackView(arrangedSubviews: [exampleButton, originalButton])
+    actions.spacing = 12
+    actions.setContentHuggingPriority(.required, for: .horizontal)
+    previewHeading.addArrangedSubview(previewTitle)
+    previewHeading.addArrangedSubview(actions)
+    previewHeading.spacing = 8
+    updateLanguageLayout()
+    stack.addArrangedSubview(previewHeading); stack.setCustomSpacing(6, after: previewHeading)
+    let previews = UIStackView(arrangedSubviews: [picture.preview, example.picture.preview])
+    example.picture.preview.isHidden = true
+    example.picture.preview.accessibilityIdentifier = "example.captions"
+    picture.preview.accessibilityIdentifier = "live.captions"
+    stack.addArrangedSubview(previews)
+    previews.heightAnchor.constraint(equalTo: previews.widthAnchor, multiplier: LyricsPainter.aspect).isActive = true
+    captionSizes.selectedSegmentIndex = picture.captionSize.rawValue
+    captionSizes.accessibilityIdentifier = "home.captionSize"
+    captionSizes.accessibilityLabel = "字幕字号"
+    captionSizes.addTarget(self, action: #selector(sizeChanged), for: .valueChanged)
+    let sizeRow = UIStackView(arrangedSubviews: [label("字幕字号", size: 15, weight: .medium), captionSizes])
+    sizeRow.alignment = .center; sizeRow.spacing = 16
+    captionSizes.widthAnchor.constraint(equalTo: sizeRow.widthAnchor, multiplier: 0.61).isActive = true
+    stack.addArrangedSubview(sizeRow)
     pipButton = button("显示字幕小窗", #selector(showPicture)); pipButton.configuration = .plain(); pipButton.configuration?.title = "显示字幕小窗"; pipButton.configuration?.image = UIImage(systemName: "pip.enter"); pipButton.configuration?.imagePadding = 8; pipButton.tintColor = .label; stack.addArrangedSubview(pipButton)
-    configureChoice(engineButton)
-    engineButton.menu = UIMenu(children: [UIAction(title: "Apple · 设备本地") { [weak self] _ in self?.chooseEngine(.apple) }, UIAction(title: "阿里云 · 实时同传") { [weak self] _ in self?.chooseEngine(.alibaba) }])
     keyButton = button("阿里云密钥", #selector(configureCloudKey))
     keyButton.configuration?.image = UIImage(systemName: "chevron.right")
     localRefreshButton = button("重新检查本地语言", #selector(refreshPressed))
@@ -256,13 +300,63 @@ final class MimiPrototypeController: UIViewController {
     copyDiagnosticsButton = button("复制诊断", #selector(copyDiagnostics))
     transcript.text = ""; translation.text = ""
   }
+  private func previewAction(_ id: String, _ action: Selector) -> UIButton {
+    let control = UIButton(type: .system)
+    var config = UIButton.Configuration.plain()
+    config.imagePadding = 5
+    config.contentInsets = .init(top: 6, leading: 2, bottom: 6, trailing: 2)
+    config.preferredSymbolConfigurationForImage = .init(pointSize: 14)
+    config.baseForegroundColor = .label
+    config.titleTextAttributesTransformer = .init { attributes in
+      var result = attributes
+      result.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .systemFont(ofSize: 15, weight: .medium), maximumPointSize: 20)
+      return result
+    }
+    control.configuration = config
+    control.accessibilityIdentifier = id
+    control.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+    // UIButton may otherwise allocate two lines even with free space in the row.
+    let width = control.widthAnchor.constraint(greaterThanOrEqualToConstant: 0)
+    width.priority = .init(999) // Allow the stack to hide the demo during capture.
+    width.isActive = true
+    previewActionWidths.append(width)
+    control.addTarget(self, action: action, for: .touchUpInside)
+    return control
+  }
+  @objc private func engineChanged() {
+    chooseEngine(engineSwitch.selectedSegmentIndex == 0 ? .alibaba : .apple)
+  }
+  @objc private func sizeChanged() {
+    guard let size = CaptionSize(rawValue: captionSizes.selectedSegmentIndex) else { return }
+    UserDefaults.standard.set(size.rawValue, forKey: CaptionSize.preference)
+    picture.captionSize = size
+    example.picture.captionSize = size
+  }
+  @objc private func toggleExample() {
+    guard !running, !startPending, !downloading, !testingSample else { return }
+    if example.playing { stopExample(); return }
+    example.play(showsOriginal: picture.showsOriginal, size: picture.captionSize)
+    updateControls()
+  }
+  private func stopExample() {
+    guard example.playing else { return }
+    example.stop()
+    updateControls()
+  }
   private func updateLanguageLayout() {
     let largeText = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+    let fontSize = min(20, UIFontMetrics(forTextStyle: .subheadline).scaledValue(for: 15))
+    let actionWidth = ceil(4 * fontSize) + 36
+    for width in previewActionWidths where width.constant != actionWidth { width.constant = actionWidth }
+    let stacked = largeText || view.bounds.width < 48 + previewTitle.intrinsicContentSize.width + 20 + actionWidth * 2
+    previewHeading.axis = stacked ? .vertical : .horizontal
+    previewHeading.alignment = stacked ? .leading : .center
     languageRow.axis = largeText ? .vertical : .horizontal
     languageRow.distribution = largeText ? .fill : .fillEqually
   }
   @objc private func primaryPressed() {
     if finishing { return }
+    stopExample()
     if running && !capture.connected && !testingSample {
       broadcastRequested = true
       beginCaptureHandoff()
@@ -288,6 +382,7 @@ final class MimiPrototypeController: UIViewController {
   }
   @objc private func openSettings() {
     guard presentedViewController == nil else { return }
+    stopExample()
     let page = UIViewController(); page.view.backgroundColor = .systemBackground; settingsPage = page
     let done = button("完成", #selector(closeSettings)); done.setContentHuggingPriority(.required, for: .horizontal); done.setContentCompressionResistancePriority(.required, for: .horizontal)
     let title = label("设置", size: 28, weight: .semibold); title.accessibilityTraits.insert(.header)
@@ -299,9 +394,9 @@ final class MimiPrototypeController: UIViewController {
     originalSwitch.setContentHuggingPriority(.required, for: .horizontal); originalSwitch.setContentCompressionResistancePriority(.required, for: .horizontal)
     originalRow.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
     stack.addArrangedSubview(originalRow); stack.addArrangedSubview(originalHint); stack.setCustomSpacing(4, after: originalRow)
-    stack.addArrangedSubview(engineButton); stack.addArrangedSubview(keyButton); stack.addArrangedSubview(languageStatus)
+    stack.addArrangedSubview(keyButton); stack.addArrangedSubview(languageStatus)
     stack.addArrangedSubview(localRefreshButton)
-    let usage = label("默认自动识别声音并翻译成中文。想指定语言时，再点首页的语言选项。\n\n点「开始听」会直接打开系统面板，选择 Osu Audio 并确认「开始广播」。字幕小窗出现后，回到原来的 App 继续播放。关闭字幕小窗也会停止收音。\n\n视频请留在原 App 内播放：iPhone 的视频小窗会替换字幕小窗。广播期间需关闭 iPhone 镜像。\n\nOsu 只处理 App 声音，丢弃视频和麦克风数据，不保存录音或字幕。部分受保护内容无法采集。", size: 14); usage.textColor = .secondaryLabel
+    let usage = label("默认自动识别声音并翻译成中文。想指定语言时，再点首页的语言选项。\n\n点「开始听」会直接打开系统面板，选择 Osu Audio 并确认「开始广播」。字幕小窗出现后，回到原来的 App 继续播放。结束时回到 Osu 点「停止」。关闭小窗后仍可能继续收音和计费。\n\n视频请留在原 App 内播放：iPhone 的视频小窗会替换字幕小窗。广播期间需关闭 iPhone 镜像。\n\nOsu 只处理 App 声音，丢弃视频和麦克风数据，不保存录音或字幕。部分受保护内容无法采集。", size: 14); usage.textColor = .secondaryLabel
     addDisclosure("使用与隐私", content: usage, to: stack)
     let diagnostics = UIStackView(); diagnostics.axis = .vertical; diagnostics.spacing = 16
     diagnostics.addArrangedSubview(cloudTestSection)
@@ -333,6 +428,7 @@ final class MimiPrototypeController: UIViewController {
   @objc private func closeSettings() { settingsPage?.dismiss(animated: true) }
   @objc private func originalVisibilityChanged() {
     picture.showsOriginal = originalSwitch.isOn
+    example.picture.showsOriginal = originalSwitch.isOn
     UserDefaults.standard.set(originalSwitch.isOn, forKey: "osu.showOriginalSubtitles"); updateControls()
   }
   @objc private func toggleOriginal() { originalSwitch.isOn.toggle(); originalVisibilityChanged() }
@@ -340,10 +436,14 @@ final class MimiPrototypeController: UIViewController {
   private var presenter: UIViewController { if let page = settingsPage, page.presentingViewController != nil { return page }; return self }
   private func chooseEngine(_ value: SubtitleEngine) {
     guard !running && !startPending && !downloading else { return }
+    stopExample()
     engine = value; UserDefaults.standard.set(value.rawValue, forKey: "mimi.engine")
     let prefix = value == .alibaba ? "mimi.alibaba." : "mimi."
     selection = .init(source: UserDefaults.standard.string(forKey: prefix + "source") ?? (value == .alibaba ? "auto" : "ja-JP"), target: UserDefaults.standard.string(forKey: prefix + "target") ?? (value == .alibaba ? "zh" : "zh-Hans"))
-    if value == .apple { selection = selection.localSelection; setStatus("已切到设备本地。此模式需要指定声音语言；自动识别可从上方切回。") }
+    if value == .apple {
+      selection = selection.localSelection
+      setStatus("选好声音语言。只想看原文时，字幕选「仅原文」。")
+    } else { setStatus("可自动识别声音语言。开始广播后，音频会发送到阿里云。") }
     translator = nil; refreshLanguages()
   }
   @objc private func configureCloudKey() {
@@ -414,6 +514,8 @@ final class MimiPrototypeController: UIViewController {
         self.log.record("cloud", "ready")
         if self.testingSample { self.startSession() }
         else {
+          // Provider item IDs are only unique within a single connection.
+          if self.cloudRecoveryAttempts > 0 { self.picture.resetLyrics(original: "", translated: "等待翻译") }
           // The receiver and its queued audio already belong to this session.
           // Restarting it here would discard the first audio and invalidate callbacks.
           self.startPending = false; self.updateControls()
@@ -473,13 +575,21 @@ final class MimiPrototypeController: UIViewController {
     let busy = running || startPending || downloading
     cloudTestSection.isHidden = engine != .alibaba
     localRefreshButton.isHidden = engine != .apple; localRefreshButton.isEnabled = !busy
-    originalSwitch.isEnabled = (engine == .alibaba || !selection.target.isEmpty) && (engine == .alibaba || !busy)
+    originalSwitch.isEnabled = example.playing || engine == .alibaba || !selection.target.isEmpty
     originalHint.text = originalSwitch.isEnabled ? "在译文下方显示原文。" : "当前只显示原文，选择字幕语言后可使用此选项。"
     sampleButton.isEnabled = !busy && ["auto", "ja"].contains(selection.source) && AlibabaProtocol.valid(source: selection.source, target: selection.target)
     sampleButton.configuration?.title = selection.source == "auto" ? "测试自动识别" : "测试日语同传"
     longSampleButton.isEnabled = sampleButton.isEnabled
-    engineButton.isEnabled = !busy; keyButton.isEnabled = !busy; keyButton.isHidden = engine != .alibaba
-    engineButton.configuration?.title = engine == .apple ? "服务 · Apple 设备本地" : "服务 · 阿里云实时同传"
+    engineSwitch.isEnabled = !busy
+    engineSwitch.selectedSegmentIndex = engine == .alibaba ? 0 : 1
+    keyButton.isEnabled = !busy; keyButton.isHidden = engine != .alibaba
+    let previewing = example.playing
+    picture.preview.isHidden = previewing
+    example.picture.preview.isHidden = !previewing
+    previewTitle.text = previewing ? "日语示例" : "字幕预览"
+    exampleButton.isHidden = busy
+    exampleButton.configuration?.title = previewing ? "结束示例" : "播放示例"
+    exampleButton.configuration?.image = UIImage(systemName: previewing ? "stop.fill" : "play.fill")
     sourceButton.isEnabled = !busy; targetButton.isEnabled = !busy
     let waiting = running && !testingSample && !capture.connected && !finishing
     let preparing = waiting && capture.state(at: ProcessInfo.processInfo.systemUptime) != .needsBroadcast
@@ -500,19 +610,20 @@ final class MimiPrototypeController: UIViewController {
     startButton.configuration?.image = UIImage(systemName: running && !waiting || startPending ? "stop.fill" : (missingKey ? "key" : "waveform"))
     secondaryButton.isHidden = !waiting && !finishing
     secondaryButton.configuration?.title = finishing ? "立即结束" : "取消"
-    phaseTitle.text = finishing ? "收好最后一句。" : (waiting ? "等待允许收音。" : (running ? "正在听。" : (missingKey ? "先连接，再开始。" : "听懂此刻。")))
+    phaseTitle.text = finishing ? "正在收尾" : (waiting ? "等待广播" : (running ? "正在听" : "听懂此刻。"))
     originalSwitch.isOn = picture.showsOriginal
     originalButton.isEnabled = originalSwitch.isEnabled
-    originalButton.configuration?.title = "原文"
+    originalButton.configuration?.title = "显示原文"
     originalButton.configuration?.image = UIImage(systemName: picture.showsOriginal ? "checkmark.circle.fill" : "circle")
     originalButton.accessibilityLabel = "显示原文"; originalButton.accessibilityValue = picture.showsOriginal ? "已开启" : "已关闭"
     sourceButton.configuration?.title = selection.source == "auto" ? "自动识别" : LanguageSelection.display(selection.source)
-    sourceButton.configuration?.subtitle = selection.source == "auto" ? "声音 · 可手动指定" : "声音"
-    targetButton.configuration?.title = selection.target.isEmpty ? "仅原文" : LanguageSelection.display(selection.target)
+    sourceButton.configuration?.subtitle = "声音"
+    targetButton.configuration?.title = selection.target.isEmpty ? "仅原文" : (selection.target == "zh" ? "简体中文" : LanguageSelection.display(selection.target))
     targetButton.configuration?.subtitle = "字幕"
     pipButton.isHidden = !running || testingSample || finishing || !mediaActive || picture.active
     serviceHint.text = engine == .alibaba ? "阿里云同传 · 音频上传北京并计费" : "Apple 本地 · 音频留在设备上"
     if engine == .apple && !pairState.canStart { serviceHint.text = pairState.message }
+    if engine == .alibaba && !pairState.canStart { serviceHint.text = "声音和字幕语言需不同，或将声音设为自动识别。" }
 
     if engine == .alibaba {
       let credential: String
@@ -527,6 +638,7 @@ final class MimiPrototypeController: UIViewController {
   @objc private func refreshPressed() { guard !running && !startPending && !downloading else { return }; refreshLanguages() }
   private func choose(_ value: LanguageSelection) {
     guard !running && !startPending && !downloading else { return }
+    stopExample()
     selection = engine == .apple ? value.localSelection : value; translator = nil
     let prefix = engine == .alibaba ? "mimi.alibaba." : "mimi."
     UserDefaults.standard.set(selection.source, forKey: prefix + "source"); UserDefaults.standard.set(selection.target, forKey: prefix + "target")
@@ -539,10 +651,10 @@ final class MimiPrototypeController: UIViewController {
     if engine == .alibaba {
       localSources = Set(AlibabaProtocol.sources)
       sourceButton.menu = UIMenu(children: AlibabaProtocol.sources.map { id in
-        UIAction(title: id == "auto" ? "自动识别" : LanguageSelection.display(id), state: id == selection.source ? .on : .off) { [weak self] _ in guard let self else { return }; self.choose(.init(source: id, target: self.selection.target)) }
+        UIAction(title: id == "auto" ? "自动识别" : LanguageSelection.display(id), attributes: id == selection.target ? .disabled : [], state: id == selection.source ? .on : .off) { [weak self] _ in guard let self else { return }; self.choose(.init(source: id, target: self.selection.target)) }
       })
       targetButton.menu = UIMenu(children: AlibabaProtocol.targets.map { id in
-        UIAction(title: id == "zh" ? "简体中文" : LanguageSelection.display(id), state: id == selection.target ? .on : .off) { [weak self] _ in guard let self else { return }; self.choose(.init(source: self.selection.source, target: id)) }
+        UIAction(title: id == "zh" ? "简体中文" : LanguageSelection.display(id), attributes: id == selection.source ? .disabled : [], state: id == selection.target ? .on : .off) { [weak self] _ in guard let self else { return }; self.choose(.init(source: self.selection.source, target: id)) }
       })
       pairState = AlibabaProtocol.valid(source: selection.source, target: selection.target) ? .installed : .unsupported
       updateControls(); log.record("language", "alibaba_selected", source: selection.source, target: selection.target); return
@@ -605,6 +717,10 @@ final class MimiPrototypeController: UIViewController {
   @objc private func startPressed() {
     if running { showPicture(); return }
     guard !startPending && !downloading else { return }
+    guard requestBroadcast != nil || broadcastPicker.isAvailable else {
+      setStatus("找不到 Osu Audio。请保留并签名广播扩展，再重新安装。")
+      return
+    }
     if engine == .alibaba && !pairState.canStart { setStatus("声音和字幕语言相同，请在上方选择不同的语言。"); return }
     guard pairState.canStart && localSources.contains(selection.source) else { setStatus("此语言暂不可用，请选择其他语言或在设置中检查资源。"); openSettings(); return }
     if engine == .alibaba { startCloud(); return }

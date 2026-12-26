@@ -16,10 +16,28 @@ import UIKit
       picture.showsOriginal = false
       picture.resetLyrics(original: "仅原文仍可阅读", translated: "", translationEnabled: false)
       let originalOnlyReadable = picture.preview.accessibilityValue == "仅原文仍可阅读"
-      let hasCharacter = Bundle.main.url(forResource: "mimi-maid-v1", withExtension: "png") != nil
+      let hasCharacter = Bundle.main.url(forResource: "osu-portrait", withExtension: "png") != nil
       var passed = hiddenByDefault && visibleWhenEnabled && originalOnlyReadable && hasCharacter
       let category = UIApplication.shared.preferredContentSizeCategory
       let name = category.isAccessibilityCategory ? "largest" : "regular"
+      // Use identical content in all three sizes. Check both line visibility
+      // and that increasing the chosen size actually changes the pixels.
+      let sampleFormat = UIGraphicsImageRendererFormat()
+      sampleFormat.scale = 1; sampleFormat.opaque = true; sampleFormat.preferredRange = .standard
+      let sampleRenderer = UIGraphicsImageRenderer(size: LyricsPainter.size, format: sampleFormat)
+      var priorInk = 0
+      for size in CaptionSize.allCases {
+        let sample = sampleRenderer.image { context in
+          LyricsPainter.draw(in: context.cgContext, bounds: CGRect(origin: .zero, size: LyricsPainter.size),
+                             previous: "请看右边的车窗。", current: "看见那座白色灯塔了吗？",
+                             original: "あの白い灯台、見える？", progress: 1, captionSize: size)
+        }
+        try sample.pngData()?.write(to: directory.appendingPathComponent("\(name)-example-\(size.rawValue).png"))
+        let ink = visiblePixels(sample, in: CGRect(x: 48, y: 118, width: 864, height: 180))
+        let originalInk = visiblePixels(sample, in: CGRect(x: 48, y: 334, width: 864, height: 80))
+        passed = passed && ink > 100 && originalInk > 100 && (category.isAccessibilityCategory || ink > priorInk)
+        priorInk = ink
+      }
       for (long, showsOriginal) in [(false, true), (true, true), (false, false), (true, false)] {
         let label = name + (long ? "-long" : "-short") + (showsOriginal ? "" : "-translation-only")
         let previous = long ? "前一句有些长，但读完之后仍应留下一行，让人能接着看懂。" : "上一句仍然可见"

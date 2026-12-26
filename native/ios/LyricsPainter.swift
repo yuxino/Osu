@@ -1,12 +1,27 @@
 import UIKit
 import ImageIO
 
+enum CaptionSize: Int, CaseIterable {
+  case small, standard, large
+  static let preference = "osu.captionSize"
+  static func saved(in defaults: UserDefaults) -> Self {
+    guard let value = defaults.object(forKey: preference) as? Int else { return .standard }
+    return Self(rawValue: value) ?? .standard
+  }
+  var title: String {
+    switch self { case .small: return "小"; case .standard: return "标准"; case .large: return "大" }
+  }
+  var pointSize: CGFloat {
+    switch self { case .small: return 54; case .standard: return 66; case .large: return 80 }
+  }
+}
+
 enum LyricsPainter {
   static let size = CGSize(width: 960, height: 440)
   static var aspect: CGFloat { size.height / size.width }
   // Decode the existing character once at its rendered size, not on each frame.
   static let character: UIImage? = {
-    guard let url = Bundle.main.url(forResource: "mimi-maid-v1", withExtension: "png"),
+    guard let url = Bundle.main.url(forResource: "osu-portrait", withExtension: "png"),
           let source = CGImageSourceCreateWithURL(url as CFURL, nil),
           let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -17,7 +32,7 @@ enum LyricsPainter {
     return UIImage(cgImage: image)
   }()
 
-  static func draw(in context: CGContext, bounds: CGRect, previous: String, current: String, original: String, progress: CGFloat) {
+  static func draw(in context: CGContext, bounds: CGRect, previous: String, current: String, original: String, progress: CGFloat, captionSize: CaptionSize = .standard) {
     guard bounds.width > 0, bounds.height > 0 else { return }
     context.saveGState(); defer { context.restoreGState() }
     context.translateBy(x: bounds.minX, y: bounds.minY)
@@ -35,7 +50,7 @@ enum LyricsPainter {
     }
     // Keep text in separate bands even when a long sentence changes. The new
     // line settles upward without overlapping the previous line or disappearing.
-    text(current, rect: CGRect(x: 48, y: currentY + (hasPrevious ? 24 * (1 - ease) : 0), width: 864, height: currentHeight), fontSize: 66, weight: .medium, opacity: hasPrevious ? 0.56 + 0.44 * ease : 1)
+    text(current, rect: CGRect(x: 48, y: currentY + (hasPrevious ? 24 * (1 - ease) : 0), width: 864, height: currentHeight), fontSize: captionSize.pointSize, weight: .medium, opacity: hasPrevious ? 0.56 + 0.44 * ease : 1)
     if !original.isEmpty {
       text(original, rect: CGRect(x: 48, y: 334, width: 864, height: 80), fontSize: 32, weight: .regular, opacity: 0.62)
     }

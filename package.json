@@ -18,6 +18,8 @@
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
     "ios:device": "expo run:ios --device --configuration Release",
+    "ios:ipa": "python3 scripts/ipa.py",
+    "ios:verify-ipa": "python3 scripts/ipa.py --verify",
     "ios:configure": "bundle exec ruby scripts/configure-ios-prototype.rb",
     "ios:prebuild": "expo prebuild --platform ios --no-install --no-clean"
   },

@@ -17,7 +17,12 @@ wire = File.join(native, 'MimiWire.swift')
 File.write(wire, "enum MimiWire { static let key = \"#{SecureRandom.hex(32)}\" }\n") unless File.exist?(wire)
 group = project.main_group.find_subpath('MimiPrototype', true)
 group.set_source_tree('<group>'); group.set_path('MimiPrototype')
-character_name = 'mimi-maid-v1.png'
+# Keep incremental Expo projects from embedding both generations of the portrait.
+if (legacy = group.files.find { |f| f.path == 'mimi-maid-v1.png' })
+  host.resources_build_phase.remove_file_reference(legacy)
+  legacy.remove_from_project
+end
+character_name = 'osu-portrait.png'
 FileUtils.cp(File.join(root, 'assets/brand', character_name), native)
 character_ref = group.files.find { |f| f.path == character_name } || group.new_file(character_name)
 host.resources_build_phase.add_file_reference(character_ref) unless host.resources_build_phase.files_references.include?(character_ref)
@@ -36,12 +41,16 @@ files.each do |file|
  targets.each { |t| t.source_build_phase.add_file_reference(ref) unless t.source_build_phase.files_references.include?(ref) }
 end
 team = host.build_configurations.map { |c| c.build_settings['DEVELOPMENT_TEAM'] }.compact.first
+def extension_id(host, configuration, suffix)
+ base = host.build_configurations.find { |c| c.name == configuration.name }.build_settings.fetch('PRODUCT_BUNDLE_IDENTIFIER')
+ "#{base}.#{suffix}"
+end
 extension.build_configurations.each do |c|
- c.build_settings.merge!({'PRODUCT_NAME'=>'MimiBroadcast','PRODUCT_MODULE_NAME'=>'MimiBroadcast','PRODUCT_BUNDLE_IDENTIFIER'=>'com.yuxino.osu.MimiBroadcast','INFOPLIST_FILE'=>'MimiPrototype/Broadcast-Info.plist','GENERATE_INFOPLIST_FILE'=>'NO','SWIFT_VERSION'=>'5.0','IPHONEOS_DEPLOYMENT_TARGET'=>'18.0','TARGETED_DEVICE_FAMILY'=>'1,2','CODE_SIGN_STYLE'=>'Automatic','SKIP_INSTALL'=>'YES','APPLICATION_EXTENSION_API_ONLY'=>'YES','MARKETING_VERSION'=>version,'CURRENT_PROJECT_VERSION'=>build_number,'SWIFT_OPTIMIZATION_LEVEL'=> c.name == 'Release' ? '-O' : '-Onone'})
+ c.build_settings.merge!({'PRODUCT_NAME'=>'MimiBroadcast','PRODUCT_MODULE_NAME'=>'MimiBroadcast','PRODUCT_BUNDLE_IDENTIFIER'=>extension_id(host, c, 'MimiBroadcast'),'INFOPLIST_FILE'=>'MimiPrototype/Broadcast-Info.plist','GENERATE_INFOPLIST_FILE'=>'NO','SWIFT_VERSION'=>'5.0','IPHONEOS_DEPLOYMENT_TARGET'=>'18.0','TARGETED_DEVICE_FAMILY'=>'1,2','CODE_SIGN_STYLE'=>'Automatic','SKIP_INSTALL'=>'YES','APPLICATION_EXTENSION_API_ONLY'=>'YES','MARKETING_VERSION'=>version,'CURRENT_PROJECT_VERSION'=>build_number,'SWIFT_OPTIMIZATION_LEVEL'=> c.name == 'Release' ? '-O' : '-Onone'})
  c.build_settings['DEVELOPMENT_TEAM'] = team if team
 end
 widget.build_configurations.each do |c|
- c.build_settings.merge!({'PRODUCT_NAME'=>'OsuSubtitles','PRODUCT_BUNDLE_IDENTIFIER'=>'com.yuxino.osu.OsuSubtitles','INFOPLIST_FILE'=>'MimiPrototype/Widget-Info.plist','GENERATE_INFOPLIST_FILE'=>'NO','SWIFT_VERSION'=>'5.0','IPHONEOS_DEPLOYMENT_TARGET'=>'18.0','TARGETED_DEVICE_FAMILY'=>'1,2','CODE_SIGN_STYLE'=>'Automatic','SKIP_INSTALL'=>'YES','APPLICATION_EXTENSION_API_ONLY'=>'YES','MARKETING_VERSION'=>version,'CURRENT_PROJECT_VERSION'=>build_number})
+ c.build_settings.merge!({'PRODUCT_NAME'=>'OsuSubtitles','PRODUCT_BUNDLE_IDENTIFIER'=>extension_id(host, c, 'OsuSubtitles'),'INFOPLIST_FILE'=>'MimiPrototype/Widget-Info.plist','GENERATE_INFOPLIST_FILE'=>'NO','SWIFT_VERSION'=>'5.0','IPHONEOS_DEPLOYMENT_TARGET'=>'18.0','TARGETED_DEVICE_FAMILY'=>'1,2','CODE_SIGN_STYLE'=>'Automatic','SKIP_INSTALL'=>'YES','APPLICATION_EXTENSION_API_ONLY'=>'YES','MARKETING_VERSION'=>version,'CURRENT_PROJECT_VERSION'=>build_number})
  c.build_settings['DEVELOPMENT_TEAM'] = team if team
 end
 widget_info = {'CFBundleDisplayName'=>'Osu Subtitles','CFBundleExecutable'=>'$(EXECUTABLE_NAME)','CFBundleIdentifier'=>'$(PRODUCT_BUNDLE_IDENTIFIER)','CFBundleInfoDictionaryVersion'=>'6.0','CFBundleName'=>'$(PRODUCT_NAME)','CFBundlePackageType'=>'XPC!','CFBundleShortVersionString'=>version,'CFBundleVersion'=>build_number,'NSExtension'=>{'NSExtensionPointIdentifier'=>'com.apple.widgetkit-extension'}}

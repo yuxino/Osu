@@ -22,12 +22,18 @@ final class SubtitlePicture: NSObject, AVPictureInPictureSampleBufferPlaybackDel
   private var stopping = false
   private var lastStartAttempt = Date.distantPast
   private var readiness: NSKeyValueObservation?
+  var captionSize: CaptionSize = .standard { didSet { showStill() } }
   var showsOriginal = false { didSet { updateAccessibility(); showStill() } }
   var original = "播放一段你想听懂的内容" { didSet { updateAccessibility() } }
   var translated = "字幕会出现在这里" { didSet { updateAccessibility() } }
+  private var visibleOriginal: String {
+    guard translationEnabled, showsOriginal else { return "" }
+    guard let line = translationTrack.current else { return original }
+    return sourceTrack.original(for: line) ?? ""
+  }
   private func updateAccessibility() {
     preview.accessibilityLabel = "字幕"
-    preview.accessibilityValue = translationEnabled ? (showsOriginal ? original + "\n" + translated : translated) : original
+    preview.accessibilityValue = translationEnabled ? [visibleOriginal, translated].filter { !$0.isEmpty }.joined(separator: "\n") : original
     preview.setNeedsDisplay()
   }
   func showStill() {
@@ -42,10 +48,14 @@ final class SubtitlePicture: NSObject, AVPictureInPictureSampleBufferPlaybackDel
   func updateOriginal(_ text: String, id: String, final: Bool) {
     let advances = sourceTrack.update(text, id: id, final: final)
     original = sourceTrack.current?.text ?? original
+    if translationEnabled && translationTrack.restoreSourceOrder(sourceTrack) {
+      translated = translationTrack.current?.text ?? translated
+      animateNextLine()
+    }
     if advances && !translationEnabled { animateNextLine() }
   }
   func updateTranslation(_ text: String, id: String, final: Bool) {
-    let advances = translationTrack.update(text, id: id, final: final)
+    let advances = translationTrack.updateTranslation(text, id: id, final: final, sources: sourceTrack)
     translated = translationTrack.current?.text ?? translated
     if advances && translationEnabled { animateNextLine() }
   }
@@ -64,7 +74,7 @@ final class SubtitlePicture: NSObject, AVPictureInPictureSampleBufferPlaybackDel
   private func drawLyrics(in context: CGContext, bounds: CGRect) {
     let track = translationEnabled ? translationTrack : sourceTrack
     let progress = UIAccessibility.isReduceMotionEnabled ? 1 : CGFloat(min(1, (CACurrentMediaTime() - transitionStarted) / 0.36))
-    LyricsPainter.draw(in: context, bounds: bounds, previous: track.previous?.text ?? "", current: translationEnabled ? translated : original, original: translationEnabled && showsOriginal ? original : "", progress: progress)
+    LyricsPainter.draw(in: context, bounds: bounds, previous: track.previous?.text ?? "", current: translationEnabled ? translated : original, original: visibleOriginal, progress: progress, captionSize: captionSize)
   }
   var onEvent: ((String, Error?) -> Void)?
   var onStatus: ((String) -> Void)?

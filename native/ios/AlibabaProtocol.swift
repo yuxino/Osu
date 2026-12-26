@@ -9,8 +9,9 @@ enum AlibabaProtocol {
   enum Failure: Int, Error { case invalidConfiguration = 1, invalidEvent, oversized, authentication, quota, service, timeout, transport, overload }
   enum Event: Equatable {
     case ready, finished, ignored
+    case itemCreated(String, previousID: String)
     case source(String, String, Bool)
-    case translation(String, String, Bool)
+    case translation(String, String, Bool, itemID: String)
     case failure(Failure)
   }
   static func valid(source: String, target: String) -> Bool { sources.contains(source) && targets.contains(target) && source != target }
@@ -35,7 +36,10 @@ enum AlibabaProtocol {
       return value
     }
     func identifier(_ key: String) throws -> String {
-      let value = try text(key); guard value.utf8.count <= 128 else { throw Failure.oversized }; return value
+      let nested = key == "item_id" ? (object["item"] as? [String: Any])?["id"] : nil
+      let value = object[key] as? String ?? nested as? String ?? ""
+      guard value.utf8.count <= 128 else { throw Failure.oversized }
+      return value
     }
     func combined() throws -> String {
       let value = try text("text") + text("stash")
@@ -45,11 +49,12 @@ enum AlibabaProtocol {
     switch type {
     case "session.updated": return .ready
     case "session.finished": return .finished
+    case "conversation.item.created": return .itemCreated(try identifier("item_id"), previousID: try identifier("previous_item_id"))
     case "conversation.item.input_audio_transcription.text": return .source(try combined(), try identifier("item_id"), false)
     case "conversation.item.input_audio_transcription.completed": return .source(try text("transcript"), try identifier("item_id"), true)
-    case "response.text.text", "response.audio_transcript.text": return .translation(try combined(), try identifier("response_id"), false)
-    case "response.text.done": return .translation(try text("text"), try identifier("response_id"), true)
-    case "response.audio_transcript.done": return .translation(try text("transcript"), try identifier("response_id"), true)
+    case "response.text.text", "response.audio_transcript.text": return .translation(try combined(), try identifier("response_id"), false, itemID: try identifier("item_id"))
+    case "response.text.done": return .translation(try text("text"), try identifier("response_id"), true, itemID: try identifier("item_id"))
+    case "response.audio_transcript.done": return .translation(try text("transcript"), try identifier("response_id"), true, itemID: try identifier("item_id"))
     case "error", "conversation.item.input_audio_transcription.failed":
       let code = (object["error"] as? [String: Any])?["code"] as? String ?? ""
       if ["invalid_api_key", "InvalidApiKey", "Unauthorized", "AuthenticationError"].contains(code) { return .failure(.authentication) }
@@ -57,6 +62,34 @@ enum AlibabaProtocol {
       return .failure(.service) // Never expose arbitrary upstream messages or error codes.
     default: return .ignored
     }
+  }
+}
+
+// Swift adaptation of Mimi's shared/mimi-core/src/live_pair_aligner.rs
+// (yuxino/Mimi@cb5e69e, MIT, Copyright (c) 2026 yuxino). Keep only IDs.
+// An output item answers previous_item_id. The request's response_id is a
+// separate namespace and is never evidence that two captions belong together.
+struct LivePairAligner {
+  private var links: [(item: String, source: String)] = []
+
+  mutating func created(itemID: String, previousID: String) {
+    guard !itemID.isEmpty, !previousID.isEmpty, itemID != previousID else { return }
+    links.removeAll { $0.item == itemID }
+    links.append((itemID, previousID))
+    if links.count > 64 { links.removeFirst() }
+  }
+
+  mutating func sourceID(_ itemID: String) -> String {
+    // A new input may itself have followed another conversation item.
+    links.removeAll { $0.item == itemID }
+    return itemID.isEmpty ? "" : "source:" + itemID
+  }
+
+  func translationID(itemID: String, responseID: String) -> String? {
+    if itemID.isEmpty { return responseID.isEmpty ? "" : "response:" + responseID }
+    // An unknown or evicted output must not replace a newer sentence.
+    guard let source = links.last(where: { $0.item == itemID })?.source else { return nil }
+    return "source:" + source
   }
 }
 

@@ -46,6 +46,11 @@ import Network
           let deadline = began + Double(index) / 10
           let remaining = deadline - ProcessInfo.processInfo.systemUptime
           if remaining > 0 { try await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000)) }
+          // This fixture assigns a reply to every tenth 100 ms packet. After
+          // a scheduling stall don't burst two into one 200 ms delivery.
+          // Backpressure and coalescing are exercised separately in core tests.
+          try await wait { self.socket.sentAudio == self.sent }
+          guard socket.sentBytes == sent * pcm.count else { throw failure("stream_chunk_size_mismatch") }
           maxLateness = max(maxLateness, ProcessInfo.processInfo.systemUptime - deadline)
           guard !socket.closed, UIApplication.shared.applicationState == .active else { throw failure("stream_stopped_or_backgrounded") }
           try await send(packet, to: stream); sent += 1
