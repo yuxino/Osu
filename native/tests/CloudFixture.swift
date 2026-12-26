@@ -106,7 +106,7 @@ import Network
         NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
         try await Task.sleep(nanoseconds: 300_000_000)
         guard fixture.sockets.isEmpty, fixture.pickerRequests == 1, controller.presentedViewController == nil else { throw failure("resume_reopened_system_picker") }
-        try await pressWhenAvailable("开始听", in: controller.view, step: "retry")
+        try await pressWhenAvailable("重新打开广播面板", in: controller.view, step: "retry")
         // The rebind's ready (and with it the re-requested picker) may land
         // within the bounded recovery window rather than instantly.
         var requested = false

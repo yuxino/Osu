@@ -73,6 +73,9 @@ extension MimiPrototypeController {
         try await wait { UIApplication.shared.applicationState == .active }
         controller.view.layoutIfNeeded()
         let primary: UIButton = try find("home.primary", in: controller.view)
+        let local: UIButton = try find("home.local", in: controller.view)
+        guard !local.isHidden, local.isEnabled, local.bounds.height >= 44,
+              controller.view.safeAreaLayoutGuide.layoutFrame.contains(local.convert(local.bounds, to: controller.view)) else { throw fail("local_action_unreachable") }
         let settings: UIButton = try find("home.settings", in: controller.view)
         let frame = primary.convert(primary.bounds, to: controller.view)
         guard controller.view.safeAreaLayoutGuide.layoutFrame.contains(frame), frame.height >= 48 else { throw fail("primary_outside_safe_area") }
@@ -116,7 +119,7 @@ extension MimiPrototypeController {
         guard sizes.selectedSegmentIndex == CaptionSize.standard.rawValue, service.numberOfSegments == 4, service.selectedSegmentIndex == 0 else { throw fail("wrong_defaults") }
         try showExample(in: controller)
         let demoHint: UILabel = try find("home.serviceHint", in: controller.view)
-        guard primary.isHidden, demoHint.text?.contains("不计费") == true else { throw fail("demo_shows_cloud_action") }
+        guard primary.isHidden, local.isHidden, demoHint.text?.contains("不计费") == true else { throw fail("demo_shows_cloud_action") }
         guard live.isHidden, !demo.isHidden, demo.accessibilityValue == "次は、海の見える駅です。\n下一站，能看见海。" else { throw fail("wrong_example") }
         controller.view.layoutIfNeeded()
         for id in ["home.example", "home.original"] {
@@ -143,13 +146,15 @@ extension MimiPrototypeController {
         guard pause.accessibilityLabel == "暂停示例" else { throw fail("resume_not_effective") }
         guard broadcasts == 0, cloudClients == 0, saves == 0 else { throw fail("example_used_live_service") }
         try press("结束示例", in: controller.view)
-        guard !primary.isHidden, demoHint.text?.contains("按用量计费") == true else { throw fail("cloud_action_not_restored") }
+        guard !primary.isHidden, !local.isHidden, demoHint.text?.contains("Apple 本地不上传") == true,
+              demoHint.text?.contains("云端收音后上传至") == true, demoHint.text?.contains("按用量计费") == true else { throw fail("cloud_action_not_restored") }
         guard demo.isHidden, !live.isHidden, live.accessibilityValue?.contains(previous ?? "missing") == true else { throw fail("live_preview_replaced") }
         let original: UIButton = try find("home.original", in: controller.view)
         original.sendActions(for: .touchUpInside)
         let beforeLocal = lookups.count
-        service.selectedSegmentIndex = 1; service.sendActions(for: .valueChanged)
-        guard UserDefaults.standard.string(forKey: "mimi.engine") == "apple", beforeLocal == lookups.count else { throw fail("local_not_selected") }
+        local.sendActions(for: .touchUpInside)
+        guard local.isHidden, service.selectedSegmentIndex == 1, controller.presentedViewController == nil,
+              UserDefaults.standard.string(forKey: "mimi.engine") == "apple", beforeLocal == lookups.count else { throw fail("local_not_selected") }
         service.selectedSegmentIndex = 0; service.sendActions(for: .valueChanged)
         guard UserDefaults.standard.string(forKey: "mimi.engine") == "alibaba", broadcasts == 0, cloudClients == 0 else { throw fail("engine_side_effect") }
         try press("播放示例", in: controller.view)
@@ -169,7 +174,7 @@ extension MimiPrototypeController {
         guard key == nil, input.text == " fixture-only-key ", !feedback.isHidden, feedback.text?.contains("输入已保留") == true else { throw fail("failed_save_lost_input_or_feedback") }
         save.sendActions(for: .touchUpInside)
         try await wait { controller.presentedViewController == nil }
-        guard key == "fixture-only-key", saves == 2, input.text == "", primary.configuration?.title == "开始听" else { throw fail("save_retry_did_not_update_home") }
+        guard local.isHidden, key == "fixture-only-key", saves == 2, input.text == "", primary.configuration?.title == "开始听" else { throw fail("save_retry_did_not_update_home") }
 
         original.sendActions(for: .touchUpInside)
         settings.sendActions(for: .touchUpInside)

@@ -36,6 +36,18 @@ import UIKit
       picture.updateTranslation(line.translation!, id: line.id, final: line.final)
     }
     guard picture.preview.accessibilityValue == "あの白い灯台、見える？\n看见灯塔了吗？" else { return (false,"apple_visible_pair") }
+    picture.finishPreview()
+    guard picture.hasVisibleCaption, picture.translated == "看见灯塔了吗？" else { return (false, "finished_pair_lost") }
+    // Recognition can be ahead of rendering while a local translation is pending.
+    let held = AppleCaptionStream()
+    held.enqueue(held.receive("まだです。", final: true))
+    guard held.take() != nil else { return (false, "pending_segment_missing") }
+    picture.resetLyrics(original: "等待声音", translated: "等待翻译")
+    picture.finishPreview()
+    guard !picture.hasVisibleCaption, picture.preview.accessibilityValue?.contains("等待") == false else { return (false, "pending_translation_survived_stop") }
+    picture.updateOriginal("まだです。", id: "source-only", final: true)
+    picture.finishPreview()
+    guard picture.hasVisibleCaption, picture.preview.accessibilityValue == "まだです。" else { return (false, "visible_source_lost") }
     let ending = stream.receive("右側の窓を見てください。あの白い灯台、見える？", final: true)
     guard ending.count == 1, ending.first?.final == true, ending.first?.id == 1 else { return (false,"apple_final") }
     stream.rotate()

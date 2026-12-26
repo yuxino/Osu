@@ -31,6 +31,11 @@ for url in files {
 let export = try journal.export()
 check(try String(contentsOf: export, encoding: .utf8).contains("99"), "export includes most recent counters")
 check(!PairReadiness.needsDownload.canStart && !PairReadiness.unsupported.canStart && !PairReadiness.checking.canStart && !PairReadiness.requiresNewerOS.canStart, "unsupported/unprepared pairs cannot start")
+let translit = "hi-IN-translit"
+let localized = Locale(identifier: "zh-Hans")
+check(LanguageSelection.display(translit) == localized.localizedString(forIdentifier: translit)
+      || LanguageSelection.display(translit) == LanguageSelection.display("hi-IN") + " · " + translit,
+      "Speech variants retain either their system name or their base locale and exact identifier")
 check(PairReadiness.installed.canStart && PairReadiness.transcriptionOnly.canStart, "ready and explicit original-only modes can start")
 check(LanguageSelection.identifier(Locale.Language(identifier: "zh-Hans")) != LanguageSelection.identifier(Locale.Language(identifier: "zh-Hant")), "Chinese script variants remain distinct")
 check(LanguageSelection(source: "ja-JP", target: "").targetLanguage == nil, "no implicit auto-target in original-only mode")
