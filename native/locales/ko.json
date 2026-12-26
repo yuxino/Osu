@@ -73,7 +73,7 @@
   "appleLocal": "Apple",
   "localNoKey": "키 없이 다른 앱 듣기",
   "localHint": "Apple 기기 내 처리로 전환하고 언어를 선택한 뒤 듣기를 시작합니다",
-  "demoHint": "미리 작성한 이중 언어 대화를 재생합니다. 오디오를 수신하거나 번역 서비스를 사용하지 않습니다.",
+  "demoHint": "미리 작성한 대화를 재생합니다. 오디오를 수신하거나 번역 서비스를 사용하지 않습니다.",
   "captionSize": "자막 크기",
   "showPiP": "자막 창 표시",
   "serviceTitle": "번역 서비스",

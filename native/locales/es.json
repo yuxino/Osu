@@ -73,7 +73,7 @@
   "appleLocal": "Apple",
   "localNoKey": "Otras apps sin clave",
   "localHint": "Cambia a Apple y elige los idiomas antes de iniciar la captura de audio",
-  "demoHint": "Reproduce un diálogo bilingüe preescrito sin capturar audio ni usar servicios de traducción.",
+  "demoHint": "Reproduce un diálogo preescrito sin capturar audio ni usar servicios de traducción.",
   "captionSize": "Tamaño de subtítulos",
   "showPiP": "Mostrar ventana de subtítulos",
   "serviceTitle": "Servicio de traducción",

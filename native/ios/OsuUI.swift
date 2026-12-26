@@ -7,6 +7,7 @@ import UIKit
   static let touchHeight: CGFloat = 48
 
   static func localize(_ view: UIView) {
+    view.traitOverrides.layoutDirection = L10n.rtl ? .rightToLeft : .leftToRight
     view.semanticContentAttribute = L10n.rtl ? .forceRightToLeft : .forceLeftToRight
     view.accessibilityLanguage = L10n.code
   }

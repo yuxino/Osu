@@ -60,7 +60,12 @@ final class MimiPrototypeController: UIViewController {
   private let example = CaptionExample()
   private lazy var transport = ExampleTransport(sample: example)
   private var sourceChoices: [LanguagePicker.Choice] = []
-  private var targetChoices: [LanguagePicker.Choice] = []
+  private weak var appleTargetPicker: LanguagePicker?
+  private var targetChoices: [LanguagePicker.Choice] = [] {
+    didSet {
+      if engine == .apple { appleTargetPicker?.replaceChoices(targetChoices) }
+    }
+  }
   private var hasSession = false
   private var statusBeforePreview: String?
   private let engineDetail = UILabel()
@@ -404,7 +409,7 @@ final class MimiPrototypeController: UIViewController {
       segment.backgroundColor = OsuTheme.line.withAlphaComponent(0.62)
       segment.setTitleTextAttributes([.foregroundColor: OsuTheme.onAccent, .font: UIFont.systemFont(ofSize: 14, weight: .semibold)], for: .selected)
       segment.setTitleTextAttributes([.foregroundColor: OsuTheme.ink, .font: UIFont.systemFont(ofSize: 14, weight: .medium)], for: .normal)
-      segment.heightAnchor.constraint(greaterThanOrEqualToConstant: segment === engineSwitch ? 44 : 36).isActive = true
+      segment.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
     }
     stack.addArrangedSubview(engineSwitch)
     OsuUI.configureChoice(serviceMenu)
@@ -528,7 +533,7 @@ final class MimiPrototypeController: UIViewController {
       sizeRow.arrangedSubviews[1].isHidden = vertical
       sizeWidth.constant = vertical ? contentWidth : required
       let serviceWidth = Self.engines.reduce(CGFloat(0)) { $0 + measured($1.displayName, font: segmentFont) + 23 }
-      let menu = serviceWidth > contentWidth || traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+      let menu = L10n.rtl || serviceWidth > contentWidth || traitCollection.preferredContentSizeCategory.isAccessibilityCategory
       engineSwitch.isHidden = menu
       serviceMenu.isHidden = !menu
       let wrap = serviceTitle.intrinsicContentSize.width + engineDetail.intrinsicContentSize.width + 12 > contentWidth
@@ -1054,6 +1059,7 @@ final class MimiPrototypeController: UIViewController {
       guard options.contains(where: { $0.id == id && $0.enabled }) else { return }
       self.choose(.init(source: source ? id : self.selection.source, target: source ? self.selection.target : id))
     }
+    if !source && selectedEngine == .apple { appleTargetPicker = picker }
     present(OsuUI.sheet(picker), animated: true)
   }
   private func refreshLanguages() {

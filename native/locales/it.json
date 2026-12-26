@@ -73,7 +73,7 @@
   "appleLocal": "Apple",
   "localNoKey": "App senza chiave",
   "localHint": "Passa ad Apple, scegli le lingue e avvia l’acquisizione audio",
-  "demoHint": "Riproduce un dialogo bilingue già scritto senza acquisire audio né usare servizi di traduzione.",
+  "demoHint": "Riproduce un dialogo già scritto senza acquisire audio né usare servizi di traduzione.",
   "captionSize": "Dimensione sottotitoli",
   "showPiP": "Mostra finestra dei sottotitoli",
   "serviceTitle": "Servizio di traduzione",

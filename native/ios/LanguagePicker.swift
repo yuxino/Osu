@@ -2,10 +2,10 @@ import UIKit
 
 @MainActor final class LanguagePicker: UITableViewController, UISearchBarDelegate {
   typealias Choice = (id: String, title: String, enabled: Bool)
-  private let choices: [Choice]
+  private var choices: [Choice]
   private let selected: String
   private let onSelect: (String) -> Void
-  private let names: [String]
+  private var names: [String]
   private var visible: [Int]
   private let search = UISearchBar()
   private let empty = UILabel()
@@ -18,9 +18,14 @@ import UIKit
     self.selected = selected
     self.onSelect = onSelect
     visible = Array(choices.indices)
+    names = Self.searchNames(for: choices)
+    super.init(style: .insetGrouped)
+    self.title = title
+  }
+  private static func searchNames(for choices: [Choice]) -> [String] {
     // Index both the localized menu title and names people might type on
     // their current keyboard. The displayed title always comes from the host.
-    names = choices.map { choice in
+    choices.map { choice in
       guard !choice.id.isEmpty, choice.id != "auto" else { return choice.title + " " + choice.id }
       let code = choice.id.replacingOccurrences(of: "_", with: "-")
       let english = Locale(identifier: "en").localizedString(forIdentifier: code) ?? ""
@@ -28,9 +33,18 @@ import UIKit
       let local = L10n.locale.localizedString(forIdentifier: code) ?? ""
       return [choice.title, choice.id, code, english, native, local].joined(separator: " ")
     }
-    super.init(style: .insetGrouped)
-    self.title = title
   }
+
+  // Apple can finish loading supported targets while this sheet is open.
+  // Keep the same sheet, original-only row, search query and selected ID.
+  func replaceChoices(_ updated: [Choice]) {
+    guard !closing else { return }
+    choices = updated
+    names = Self.searchNames(for: updated)
+    guard isViewLoaded else { visible = Array(choices.indices); return }
+    searchBar(search, textDidChange: search.text ?? "")
+  }
+
   required init?(coder: NSCoder) { fatalError("Use init(title:choices:selected:onSelect:)") }
 
   override func viewDidLoad() {

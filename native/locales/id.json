@@ -73,7 +73,7 @@
   "appleLocal": "Apple",
   "localNoKey": "Dengar app lain tanpa kunci",
   "localHint": "Beralih ke Apple di perangkat dan pilih bahasa sebelum mulai menerima audio",
-  "demoHint": "Putar dialog dwibahasa yang sudah disiapkan tanpa menerima audio atau memakai layanan terjemahan.",
+  "demoHint": "Putar dialog yang sudah disiapkan tanpa menerima audio atau memakai layanan terjemahan.",
   "captionSize": "Ukuran teks subtitel",
   "showPiP": "Tampilkan jendela subtitel",
   "serviceTitle": "Layanan terjemahan",

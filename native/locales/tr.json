@@ -73,7 +73,7 @@
   "appleLocal": "Apple",
   "localNoKey": "Diğer uygulamaları anahtarsız dinle",
   "localHint": "Apple’ı seçin, dili ayarlayın ve ses alımını başlatın",
-  "demoHint": "Önceden yazılmış iki dilli bir diyalog gösterir. Ses almaz ve çeviri hizmeti kullanmaz.",
+  "demoHint": "Önceden yazılmış bir diyalog gösterir. Ses almaz ve çeviri hizmeti kullanmaz.",
   "captionSize": "Altyazı boyutu",
   "showPiP": "Altyazı penceresini göster",
   "serviceTitle": "Çeviri hizmeti",

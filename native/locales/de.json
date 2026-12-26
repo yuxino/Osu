@@ -73,7 +73,7 @@
   "appleLocal": "Apple",
   "localNoKey": "Apps ohne Schlüssel",
   "localHint": "Zu Apple wechseln, Sprachen wählen und dann die Tonerfassung starten",
-  "demoHint": "Spielt einen vorbereiteten zweisprachigen Dialog ab. Dabei wird weder Ton erfasst noch ein Übersetzungsdienst genutzt.",
+  "demoHint": "Spielt einen vorbereiteten Dialog ab. Dabei wird weder Ton erfasst noch ein Übersetzungsdienst genutzt.",
   "captionSize": "Untertitelgröße",
   "showPiP": "Untertitelfenster einblenden",
   "serviceTitle": "Übersetzungsdienst",

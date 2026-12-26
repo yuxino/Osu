@@ -73,7 +73,7 @@
   "appleLocal": "Apple 本地",
   "localNoKey": "免密钥听其他 App",
   "localHint": "切换到 Apple 本地，选择语言后再开始收音",
-  "demoHint": "播放预写的双语对白，不会收音或使用翻译服务。",
+  "demoHint": "播放预写的对白，不会收音或使用翻译服务。",
   "captionSize": "字幕字号",
   "showPiP": "显示字幕小窗",
   "serviceTitle": "翻译服务",

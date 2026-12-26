@@ -73,7 +73,7 @@
   "appleLocal": "Apple",
   "localNoKey": "Apps sem chave",
   "localHint": "Mude para Apple e escolha os idiomas antes de iniciar a captura de áudio",
-  "demoHint": "Exibe um diálogo bilíngue já escrito, sem capturar áudio nem usar um serviço de tradução.",
+  "demoHint": "Exibe um diálogo já escrito, sem capturar áudio nem usar um serviço de tradução.",
   "captionSize": "Tamanho das legendas",
   "showPiP": "Mostrar janela de legendas",
   "serviceTitle": "Serviço de tradução",

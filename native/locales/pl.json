@@ -73,7 +73,7 @@
   "appleLocal": "Apple",
   "localNoKey": "Słuchaj innych aplikacji bez klucza",
   "localHint": "Wybierz Apple, ustaw język i rozpocznij odbiór dźwięku",
-  "demoHint": "Wyświetla gotowy dialog w dwóch językach bez przechwytywania dźwięku ani korzystania z usług tłumaczenia.",
+  "demoHint": "Wyświetla gotowy dialog bez przechwytywania dźwięku ani korzystania z usług tłumaczenia.",
   "captionSize": "Rozmiar napisów",
   "showPiP": "Pokaż okno napisów",
   "serviceTitle": "Usługa tłumaczenia",
