@@ -59,8 +59,8 @@ final class SubtitlePicture: NSObject, AVPictureInPictureSampleBufferPlaybackDel
       resetLyrics(original: "播放一段你想听懂的内容", translated: "字幕会出现在这里")
     }
   }
-  func updateOriginal(_ text: String, id: String, final: Bool) {
-    let advances = sourceTrack.update(text, id: id, final: final)
+  func updateOriginal(_ text: String, id: String, final: Bool, stream: String? = nil) {
+    let advances = sourceTrack.update(text, id: id, final: final, stream: stream)
     original = sourceTrack.current?.text ?? original
     if translationEnabled && translationTrack.restoreSourceOrder(sourceTrack) {
       translated = translationTrack.current?.text ?? translated
@@ -68,8 +68,8 @@ final class SubtitlePicture: NSObject, AVPictureInPictureSampleBufferPlaybackDel
     }
     if advances && !translationEnabled { animateNextLine() }
   }
-  func updateTranslation(_ text: String, id: String, final: Bool) {
-    let advances = translationTrack.updateTranslation(text, id: id, final: final, sources: sourceTrack)
+  func updateTranslation(_ text: String, id: String, final: Bool, stream: String? = nil) {
+    let advances = translationTrack.updateTranslation(text, id: id, final: final, sources: sourceTrack, stream: stream)
     translated = translationTrack.current?.text ?? translated
     if advances && translationEnabled { animateNextLine() }
   }

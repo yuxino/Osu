@@ -7,6 +7,7 @@ import Network
 @MainActor final class SessionFinishFixture {
   private let picture = SubtitlePicture()
   private let tasks = FixtureBackgroundTasks()
+  private weak var client: RealtimeClient?
   private var sockets: [FixtureRealtimeSocket] = []
   private var pickerRequests = 0
   private var connection: NWConnection?
@@ -22,7 +23,9 @@ import Network
     UserDefaults.standard.set("zh", forKey: "mimi.alibaba.target")
     return MimiPrototypeController(makeCloudClient: { [self] in
       let socket = FixtureRealtimeSocket(); socket.acknowledgeFinish = false; sockets.append(socket)
-      return RealtimeClient(factory: { _ in socket })
+      let provider = RealtimeClient(factory: { _ in socket })
+      client = provider
+      return provider
     }, readCloudCredential: { "fixture-only" }, requestBroadcast: { [self] in pickerRequests += 1; return true }, picture: picture, backgroundTasks: tasks.provider)
   }
 
@@ -101,6 +104,7 @@ import Network
         results.append("cancel_restart_ignores_old_expiration")
         try await verifyQuietReconnect(controller)
         try await verifySessionUX(controller)
+        try await verifyUnnumberedReconnect(controller)
         completion(true, results.joined(separator: ","))
       } catch { connection?.cancel(); completion(false, (error as NSError).domain) }
     }
@@ -293,6 +297,54 @@ private extension SessionFinishFixture {
     }
     guard issues.isEmpty else { throw failure(issues.joined(separator: ",")) }
     results.append("reconnect_silent_paused_preserves_caption_broadcast_end_without_tail")
+  }
+
+  private func verifyUnnumberedReconnect(_ controller: MimiPrototypeController) async throws {
+    let previous = picture.showsOriginal
+    defer { picture.showsOriginal = previous }
+    picture.showsOriginal = true
+    var problems: [String] = []
+    for mode in ["source", "translation", "mixed", "both"] {
+      try await start(controller, eventOnly: true)
+      guard let old = client else { throw failure("no_initial_client") }
+      let oldSource = old.onSource, oldTranslation = old.onTranslation
+      let first = sockets.last!
+      try await wait { first.setupAcknowledged }
+      first.sendUnnumbered(source: "A", translation: "甲")
+      try await wait { self.picture.preview.accessibilityValue == "A\n甲" }
+      let count = sockets.count
+      first.close()
+      try await wait(timeout: 5) { self.sockets.count == count + 1 }
+      let next = sockets.last!
+      try await wait { next.setupAcknowledged }
+      next.acknowledgeFinish = true
+      if picture.preview.accessibilityValue != "A\n甲" { problems.append("lost_on_reconnect") }
+      if mode == "mixed" { next.sendNumberedSource("C") }
+      if mode == "source" || mode == "both" {
+        next.sendUnnumbered(source: "B")
+        try await wait { self.picture.original == "B" }
+        if picture.preview.accessibilityValue != "甲" { problems.append("wrong_source_" + mode) }
+      }
+      if mode != "source" {
+        next.sendUnnumbered(translation: "乙")
+        try await wait { self.picture.translated == "乙" }
+      }
+      if mode == "both" {
+        if picture.preview.accessibilityValue != "B\n乙" { problems.append("pair_missing") }
+        next.sendUnnumbered(source: "D", translation: "丁")
+        try await wait { self.picture.preview.accessibilityValue == "D\n丁" }
+      }
+      withExtendedLifetime(old) {
+        oldSource?("旧原文", "", true)
+        oldTranslation?("旧译文", "", true)
+      }
+      try press("停止", in: controller.view)
+      try await stopped(controller)
+      let expected = mode == "source" ? "甲" : (mode == "both" ? "D\n丁" : "乙")
+      if picture.preview.accessibilityValue != expected { problems.append("wrong_stop_" + mode) }
+    }
+    guard problems.isEmpty else { throw failure(problems.joined(separator: ",")) }
+    results.append("unnumbered_pairs_bound_to_connection")
   }
 
   func verifySessionUX(_ controller: MimiPrototypeController) async throws {

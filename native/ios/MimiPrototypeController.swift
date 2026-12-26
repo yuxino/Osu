@@ -752,14 +752,14 @@ final class MimiPrototypeController: UIViewController {
       }
       client.onSource = { [weak self, weak client] text, id, final in
         guard let self, let client, self.cloud === client, self.running else { return }
-        self.recognitionUpdates += 1; self.transcript.text = text; self.picture.updateOriginal(text, id: scoped(id), final: final)
+        self.recognitionUpdates += 1; self.transcript.text = text; self.picture.updateOriginal(text, id: scoped(id), final: final, stream: stream)
         if self.recognitionUpdates == 1 { self.log.record("cloud", "first_source") }
         if final { self.sourceFinals += 1; self.log.record("cloud", "source_final") }
       }
       client.onTranslation = { [weak self, weak client] text, id, final in
         guard let self, let client, self.cloud === client, self.running else { return }
         self.cloudRecoveryAttempts = 0
-        self.translationUpdates += 1; self.translation.text = text; self.picture.updateTranslation(text, id: scoped(id), final: final)
+        self.translationUpdates += 1; self.translation.text = text; self.picture.updateTranslation(text, id: scoped(id), final: final, stream: stream)
         if self.translationUpdates == 1 { self.log.record("cloud", "first_translation") }
         if final { self.translationFinals += 1; self.log.record("cloud", "translation_final") }
       }

@@ -6,6 +6,7 @@ struct LyricTrack {
     let id: String
     var text: String
     var final: Bool
+    var stream: String? = nil
   }
   private(set) var current: Line?
   private(set) var previous: Line?
@@ -15,7 +16,8 @@ struct LyricTrack {
   // keeps the legacy live preview. Never stack lines with different owners.
   func original(for translation: Line) -> String? {
     let source = current?.id == translation.id ? current : previous
-    guard let source, source.id == translation.id, source.text != translation.text else { return nil }
+    guard let source, source.id == translation.id, source.stream == translation.stream,
+          source.text != translation.text else { return nil }
     return source.text
   }
 
@@ -29,22 +31,28 @@ struct LyricTrack {
     return true
   }
 
-  @discardableResult mutating func updateTranslation(_ text: String, id: String, final: Bool, sources: LyricTrack) -> Bool {
+  @discardableResult mutating func updateTranslation(_ text: String, id: String, final: Bool, sources: LyricTrack, stream: String? = nil) -> Bool {
     // A first-ever response to A can arrive after B already has a translation.
     // Existing previous lines may still receive their own final corrections.
     if !id.isEmpty, id != current?.id, id != previous?.id {
       if sources.retired.contains(id) { return false }
       if id == sources.previous?.id, current?.id == sources.current?.id { return false }
     }
-    return update(text, id: id, final: final)
+    return update(text, id: id, final: final, stream: stream)
   }
 
   /// Returns true only when a new utterance replaces the current one.
-  @discardableResult mutating func update(_ text: String, id: String, final: Bool) -> Bool {
+  @discardableResult mutating func update(_ text: String, id: String, final: Bool, stream: String? = nil) -> Bool {
     let text = String(text.trimmingCharacters(in: .whitespacesAndNewlines).suffix(400))
     guard !text.isEmpty else { return false }
     // Without an upstream ID, show the latest text without inventing a boundary.
-    if id.isEmpty { current = Line(id: "", text: text, final: false); previous = nil; return false }
+    // Keep the connection on each unnumbered line, including one that
+    // later moves to previous. A scoped nonempty ID would lock on final.
+    if id.isEmpty {
+      current = Line(id: "", text: text, final: false, stream: stream)
+      previous = nil
+      return false
+    }
     if current?.id == id {
       guard current?.final != true else { return false }
       current = Line(id: id, text: text, final: final); return false

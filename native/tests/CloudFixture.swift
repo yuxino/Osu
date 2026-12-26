@@ -11,12 +11,13 @@ import Network
   private var waiting: CheckedContinuation<Data, Error>?
   private(set) var closed = false
   var acknowledgeSetup = true, acknowledgeFinish = true
+  private(set) var setupAcknowledged = false
   var onClose: (() -> Void)?
   var onAudio: ((Data) -> Void)?
   func send(_ text: String) async throws {
     guard !closed else { throw RealtimeFailure.transport }
     let object = try JSONSerialization.jsonObject(with: Data(text.utf8)) as! [String: Any]
-    if object["type"] as? String == "session.update" && acknowledgeSetup { push(["type": "session.updated"]) }
+    if object["type"] as? String == "session.update" && acknowledgeSetup { push(["type": "session.updated"]); setupAcknowledged = true }
     if object["type"] as? String == "session.finish" { sentFinish += 1; if acknowledgeFinish { push(["type": "session.finished"]) } }
     if object["type"] as? String == "input_audio_buffer.append" {
       sentAudio += 1
@@ -52,6 +53,13 @@ import Network
     return try await withCheckedThrowingContinuation { waiting = $0 }
   }
   func ping() async throws { if closed { throw RealtimeFailure.transport } }
+  func sendUnnumbered(source: String? = nil, translation: String? = nil) {
+    if let source { push(["type": "conversation.item.input_audio_transcription.completed", "transcript": source]) }
+    if let translation { push(["type": "response.text.done", "text": translation]) }
+  }
+  func sendNumberedSource(_ source: String) {
+    push(["type": "conversation.item.input_audio_transcription.completed", "item_id": "numbered", "transcript": source])
+  }
   func confirmFinish() {
     guard !closed, sentFinish == 1 else { return }
     push(["type": "conversation.item.input_audio_transcription.completed", "item_id": "tail", "transcript": "最後の一文です。"])
