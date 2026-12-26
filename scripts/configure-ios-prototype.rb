@@ -1,4 +1,5 @@
 require 'xcodeproj'
+require_relative 'caption-core'
 require 'fileutils'
 require 'securerandom'
 require 'json'
@@ -29,17 +30,24 @@ host.resources_build_phase.add_file_reference(character_ref) unless host.resourc
 extension = project.targets.find { |t| t.name == 'MimiBroadcast' } || project.new_target(:app_extension, 'MimiBroadcast', :ios, '18.0')
 widget = project.targets.find { |t| t.name == 'OsuSubtitles' } || project.new_target(:app_extension, 'OsuSubtitles', :ios, '18.0')
 FileUtils.cp(File.join(root, 'native/widget/SubtitleWidget.swift'), native)
-files = Dir[File.join(native, '*.{swift,m}')]
+# The shared client replaced the old single-provider source. Leave any local
+# file intact, but don't compile the obsolete generated copy on incremental builds.
+if (old_client = group.files.find { |f| f.path == 'AlibabaClient.swift' })
+  [host, extension].each { |t| t.source_build_phase.remove_file_reference(old_client) }
+  old_client.remove_from_project
+end
+files = Dir[File.join(native, '*.{swift,m}')].reject { |f| File.basename(f) == 'AlibabaClient.swift' }
 files.each do |file|
  name = File.basename(file)
  ref = group.files.find { |f| f.path == name } || group.new_file(name)
  targets = name == 'SampleHandler.swift' ? [extension] : ['MimiWire.swift', 'DiagnosticStore.swift', 'PCMBacklog.swift'].include?(name) ? [host, extension] : [host]
  targets = [host, extension, widget] if name == 'SubtitleActivityAttributes.swift'
- targets = [host, extension] if ['IslandConfiguration.swift', 'AlibabaProtocol.swift', 'AlibabaClient.swift', 'LyricTrack.swift'].include?(name)
+ targets = [host, extension] if %w[IslandConfiguration.swift AlibabaProtocol.swift LyricTrack.swift MimiCaptionCore.swift].include?(name) || name.start_with?('Realtime')
  targets = [extension] if name == 'BroadcastIslandSession.swift'
  targets = [widget] if name == 'SubtitleWidget.swift'
  targets.each { |t| t.source_build_phase.add_file_reference(ref) unless t.source_build_phase.files_references.include?(ref) }
 end
+[host, extension].each { |t| link_caption_core(t, '$(PROJECT_DIR)/..') }
 team = host.build_configurations.map { |c| c.build_settings['DEVELOPMENT_TEAM'] }.compact.first
 def extension_id(host, configuration, suffix)
  base = host.build_configurations.find { |c| c.name == configuration.name }.build_settings.fetch('PRODUCT_BUNDLE_IDENTIFIER')

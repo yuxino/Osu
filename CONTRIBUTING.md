@@ -2,24 +2,26 @@
 
 ## Build for iPhone
 
-Requires macOS, Node.js 22.13+, Xcode, Ruby/Bundler, and an Apple signing team.
+Use a Mac with Xcode and the iOS 26 SDK, Node.js 22.13+, Ruby with Bundler, and Rust 1.88+ installed through [rustup](https://rustup.rs/). Osu targets iOS 18. The app uses native capture and caption modules, so Expo Go cannot run it.
+
+Install all three Rust targets. The default build produces an arm64 device library and a universal simulator library for Apple silicon and Intel Macs.
 
 ```sh
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 git clone https://github.com/yuxino/osu.git
 cd osu
 npm ci
 bundle install
 npm run ios:prebuild
 npm run ios:configure
-cd ios
-bundle exec pod install
-cd ..
-npm run ios:device
+(cd ios && bundle exec pod install)
 ```
 
-On the first build, select your development team for the app, broadcast extension, and OsuSubtitles widget extension in Xcode. `ios:device` creates a Release app with JavaScript bundled, so it runs without a development server. The native modules require a standalone app; Expo Go is not supported.
+`npm run ios:configure` runs `npm run ios:rust` before wiring the Swift sources, both extensions and the Rust libraries into the generated Xcode project. Cargo may need network access on the first run. See [the caption core](native/rust/README.md) for the exact Mimi revision, source files and license.
 
-The deployment target is iOS 18. Apple on-device translation requires iOS 26; earlier versions can use supported local speech recognition without translation, or Alibaba mode.
+For a signed install, open `ios/osu.xcworkspace` in Xcode. Select your development team for the app, **MimiBroadcast** (shown as **Osu Audio**) and **OsuSubtitles**. If your team needs a different app identifier, change it on the host and rerun `npm run ios:configure` to derive the extension identifiers. Leave `CODE_SIGNING_ALLOWED` unset so each target keeps its own signing policy.
+
+Connect your iPhone and run `npm run ios:device` from the repository root. The Release build includes JavaScript and runs without a development server. Apple translation requires iOS 26 and installed language packs. Earlier systems can use supported on-device recognition alone or one of the [three cloud services](README.md#choose-a-service).
 
 ## Build an unsigned IPA for personal testing
 
@@ -44,21 +46,48 @@ The current loopback transport uses a build-time value shared by the app and bro
 
 ## Native source and caches
 
-- `native/ios/` is the maintained native source. `ios/` is generated and ignored; rerun `npm run ios:configure` after prebuild, after changes to Swift sources or the portrait, and after changing the host bundle ID in Xcode. This refreshes the host and both extension IDs.
+- `native/ios/` is the maintained native source. `ios/` is generated and ignored. Rerun `npm run ios:configure` after prebuild, after changes to Swift or Rust sources or the portrait, and after changing the host bundle ID in Xcode. For a Rust-only edit after initial configuration, `npm run ios:rust -- device` or `npm run ios:rust -- simulator` rebuilds just the libraries for that platform.
 - Always use `npm run ios:prebuild`, which passes `--no-clean`. Expo 57 otherwise clears the native directory and its build caches.
 - `.build/` holds reusable build output and exported diagnostics outside the generated directory.
-- `native/fixtures/` contains separate test apps, not shipped with Osu.
+- `native/fixtures/` contains test apps excluded from Osu builds.
 
 ## Checks
+
+After initial setup, run the host checks from the repository root. The IPA and simulator checks require Python 3.
 
 ```sh
 npm run typecheck
 scripts/test-native.sh
+cargo test --manifest-path native/rust/Cargo.toml --offline --locked
+native/rust/test-bridge.sh
 python3 -B scripts/test-ipa.py
 bundle exec ruby -c scripts/configure-ios-prototype.rb
 git diff --check
 ```
 
-In-app Alibaba sample tests use fixed synthetic Japanese audio and make real, billable provider requests. They do not test audio capture from another app. Simulator checks also cannot establish physical-device language support or background capture.
+The Swift checks exercise capture state, audio queues and Alibaba pairing. The Rust tests cover OpenAI alignment, Gemini turn boundaries and Apple revisions. The bridge test links the production Swift wrapper to a macOS build of the Rust library and exercises all three paths with synthetic text.
 
-See the [Alibaba guide](docs/alibaba.md), [diagnostic and simulator checks](docs/languages-and-diagnostics.md), and [current device evidence](docs/acceptance/2026-09-19.md). The [initial prototype notes](docs/iphone-prototype.md) and older Flutter commits are retained as history.
+### Simulator checks
+
+After `npm run ios:configure`, generate the separate harness. Replace `YOUR_SIMULATOR_UDID` with the ID of a booted iPhone simulator.
+
+```sh
+bundle exec ruby scripts/configure-simulator-harness.rb
+xcrun simctl list devices available
+SIM_DEVICE=YOUR_SIMULATOR_UDID
+scripts/test-simulator.sh "$SIM_DEVICE" --verify-providers
+scripts/test-simulator.sh "$SIM_DEVICE" --verify-apple-captions
+scripts/test-simulator.sh "$SIM_DEVICE" --verify-interactions 45
+```
+
+| Check | Coverage |
+| --- | --- |
+| `--verify-providers` | OpenAI and Gemini request headers, audio framing, transcript events, Rust pairing, late fragments and session shutdown with in-memory sockets |
+| `--verify-apple-captions` | Sentence boundaries, partial revisions, late translations, a bounded queue and visible pairs using authored text |
+| `--verify-interactions` | UIKit actions, offline preview, preferences and per-service credential editing with disposable in-memory keys |
+| `--verify-cloud` | Alibaba client and pairing with a simulated socket and temporary simulator Keychain entries |
+| `--verify-transport` | Local TCP transport with known PCM samples |
+
+Each run requires a fresh `Documents/simulator-test.json` in the harness container. These checks use no paid provider requests. They cannot establish model access, translation quality, on-device language availability, ReplayKit capture or long-running background behavior. The Alibaba sample test in the app’s Settings **does** send fixed synthetic speech to the provider and can incur charges.
+
+See [language support and diagnostics](docs/languages-and-diagnostics.md), [the Alibaba guide](docs/alibaba.md) and the [September 2026 device record](docs/acceptance/2026-09-19.md). The [initial prototype notes](docs/iphone-prototype.md) and earlier device results describe those builds only.

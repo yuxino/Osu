@@ -7,7 +7,7 @@ import Foundation
 // physical-device validation; failure here ends the broadcast with guidance.
 @MainActor final class BroadcastIslandSession {
   enum Failure: Error { case activityUnavailable }
-  private let client: AlibabaClient
+  private let client: RealtimeClient
   private let activity: Activity<SubtitleActivityAttributes>
   private var state: SubtitleActivityAttributes.ContentState
   private var source = LyricTrack(), translation = LyricTrack()
@@ -17,7 +17,7 @@ import Foundation
   private var dirty = true
   var onFailure: (() -> Void)?
 
-  init(configuration: IslandConfiguration, makeClient: (() -> AlibabaClient)? = nil) throws {
+  init(configuration: IslandConfiguration, makeClient: (() -> RealtimeClient)? = nil) throws {
     guard ActivityAuthorizationInfo().areActivitiesEnabled else {
       DiagnosticStore.shared.record("island", "activities_disabled")
       throw Failure.activityUnavailable
@@ -33,7 +33,7 @@ import Foundation
       throw Failure.activityUnavailable
     }
     DiagnosticStore.shared.record("island", "extension_activity_started")
-    client = makeClient?() ?? AlibabaClient()
+    client = makeClient?() ?? RealtimeClient()
     client.onReady = { [weak self] in self?.state.status = "正在听"; self?.dirty = true }
     client.onSource = { [weak self] text, id, final in
       guard let self else { return }; self.source.update(text, id: id, final: final)

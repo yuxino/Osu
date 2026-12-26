@@ -1,0 +1,123 @@
+import UIKit
+
+@MainActor final class LanguagePicker: UITableViewController, UISearchBarDelegate {
+  typealias Choice = (id: String, title: String, enabled: Bool)
+  private let choices: [Choice]
+  private let selected: String
+  private let onSelect: (String) -> Void
+  private let names: [String]
+  private var visible: [Int]
+  private let search = UISearchBar()
+  private let empty = UILabel()
+  private var closing = false
+
+  init(title: String, choices: [Choice], selected: String, onSelect: @escaping (String) -> Void) {
+    self.choices = choices
+    self.selected = selected
+    self.onSelect = onSelect
+    visible = Array(choices.indices)
+    // Index both the localized menu title and names people might type on
+    // their current keyboard. The displayed title always comes from the host.
+    names = choices.map { choice in
+      guard !choice.id.isEmpty, choice.id != "auto" else { return choice.title + " " + choice.id }
+      let code = choice.id.replacingOccurrences(of: "_", with: "-")
+      let english = Locale(identifier: "en").localizedString(forIdentifier: code) ?? ""
+      let native = Locale(identifier: code).localizedString(forIdentifier: code) ?? ""
+      return [choice.title, choice.id, code, english, native].joined(separator: " ")
+    }
+    super.init(style: .insetGrouped)
+    self.title = title
+  }
+  required init?(coder: NSCoder) { fatalError("Use init(title:choices:selected:onSelect:)") }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    navigationController?.navigationBar.tintColor = OsuTheme.accent
+    let close = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.close() })
+    close.accessibilityIdentifier = "language.close"
+    close.accessibilityLabel = "关闭"
+    navigationItem.rightBarButtonItem = close
+    navigationItem.largeTitleDisplayMode = .never
+
+    tableView.accessibilityIdentifier = "language.list"
+    tableView.backgroundColor = OsuTheme.background
+    tableView.separatorColor = OsuTheme.line
+    tableView.keyboardDismissMode = .interactive
+    tableView.rowHeight = UITableView.automaticDimension
+    tableView.estimatedRowHeight = 52
+    tableView.register(UITableViewCell.self, forCellReuseIdentifier: "language")
+    search.delegate = self
+    search.searchBarStyle = .minimal
+    search.placeholder = "搜索语言名称或代码"
+    search.tintColor = OsuTheme.accent
+    search.searchTextField.accessibilityIdentifier = "language.search"
+    search.searchTextField.backgroundColor = OsuTheme.surface
+    search.searchTextField.textColor = OsuTheme.ink
+    search.autocorrectionType = .no
+    search.autocapitalizationType = .none
+    search.sizeToFit()
+    tableView.tableHeaderView = search
+
+    empty.text = "没有匹配的语言"
+    empty.accessibilityIdentifier = "language.empty"
+    empty.textAlignment = .center
+    empty.font = .preferredFont(forTextStyle: .body)
+    empty.adjustsFontForContentSizeCategory = true
+    empty.numberOfLines = 0
+    empty.textColor = OsuTheme.muted
+    tableView.backgroundView = empty
+    empty.isHidden = !visible.isEmpty
+  }
+
+  func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) {
+    let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    visible = choices.indices.filter { query.isEmpty || names[$0].localizedStandardContains(query) }
+    empty.isHidden = !visible.isEmpty
+    tableView.reloadData()
+    tableView.setContentOffset(CGPoint(x: 0, y: -tableView.adjustedContentInset.top), animated: false)
+  }
+  func searchBarSearchButtonClicked(_ searchBar: UISearchBar) { searchBar.resignFirstResponder() }
+
+  override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+    visible.count
+  }
+  override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+    let cell = tableView.dequeueReusableCell(withIdentifier: "language", for: indexPath)
+    let choice = choices[visible[indexPath.row]]
+    let checked = choice.id == selected
+    var content = cell.defaultContentConfiguration()
+    content.text = choice.title
+    content.textProperties.font = .preferredFont(forTextStyle: .body)
+    content.textProperties.adjustsFontForContentSizeCategory = true
+    content.textProperties.numberOfLines = 0
+    content.textProperties.color = choice.enabled ? OsuTheme.ink : OsuTheme.muted
+    content.directionalLayoutMargins.top = 14
+    content.directionalLayoutMargins.bottom = 14
+    cell.contentConfiguration = content
+    cell.backgroundColor = OsuTheme.surface
+    cell.tintColor = OsuTheme.accent
+    cell.accessoryType = checked ? .checkmark : .none
+    cell.selectionStyle = choice.enabled ? .default : .none
+    cell.accessibilityIdentifier = "language.choice." + (choice.id.isEmpty ? "original" : choice.id)
+    cell.accessibilityTraits = .button
+    if checked { cell.accessibilityTraits.insert(.selected) }
+    if !choice.enabled { cell.accessibilityTraits.insert(.notEnabled) }
+    return cell
+  }
+  override func tableView(_ tableView: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
+    choices[visible[indexPath.row]].enabled ? indexPath : nil
+  }
+  override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+    let choice = choices[visible[indexPath.row]]
+    guard choice.enabled else { return }
+    close(selectedID: choice.id)
+  }
+  private func close(selectedID: String? = nil) {
+    guard !closing else { return }
+    closing = true
+    view.endEditing(true)
+    dismiss(animated: true) { [onSelect] in
+      if let selectedID { onSelect(selectedID) }
+    }
+  }
+}

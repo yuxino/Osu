@@ -36,13 +36,15 @@ struct LanguageSelection: Equatable {
 }
 
 enum SubtitleDefaults {
-  // The new automatic default replaces the old demo's implicit English/Japanese hints once.
-  // Subsequent deliberate selections, including Apple offline mode, remain untouched.
   static func migrate(_ defaults: UserDefaults) {
     guard !defaults.bool(forKey: "osu.automaticLanguageDefaultsV1") else { return }
-    defaults.set("alibaba", forKey: "mimi.engine")
-    defaults.set("auto", forKey: "mimi.alibaba.source")
-    defaults.set("zh", forKey: "mimi.alibaba.target")
+    if defaults.object(forKey: "mimi.engine") == nil {
+      // Early versions defaulted to Apple and only saved an engine on switching.
+      let usedApple = defaults.object(forKey: "mimi.source") != nil || defaults.object(forKey: "mimi.target") != nil
+      defaults.set(usedApple ? "apple" : "alibaba", forKey: "mimi.engine")
+    }
+    if defaults.object(forKey: "mimi.alibaba.source") == nil { defaults.set("auto", forKey: "mimi.alibaba.source") }
+    if defaults.object(forKey: "mimi.alibaba.target") == nil { defaults.set("zh", forKey: "mimi.alibaba.target") }
     defaults.set(true, forKey: "osu.automaticLanguageDefaultsV1")
   }
 }

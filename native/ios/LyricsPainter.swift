@@ -17,6 +17,9 @@ enum CaptionSize: Int, CaseIterable {
 }
 
 enum LyricsPainter {
+  private static let backdrop = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+    colors: [UIColor(red: 0.055, green: 0.112, blue: 0.093, alpha: 1).cgColor,
+             UIColor(red: 0.020, green: 0.048, blue: 0.042, alpha: 1).cgColor] as CFArray, locations: [0, 1])!
   static let size = CGSize(width: 960, height: 440)
   static var aspect: CGFloat { size.height / size.width }
   // Decode the existing character once at its rendered size, not on each frame.
@@ -37,20 +40,23 @@ enum LyricsPainter {
     context.saveGState(); defer { context.restoreGState() }
     context.translateBy(x: bounds.minX, y: bounds.minY)
     context.scaleBy(x: bounds.width / size.width, y: bounds.height / size.height)
-    context.setFillColor(UIColor(white: 0.035, alpha: 1).cgColor); context.fill(CGRect(origin: .zero, size: size))
+    context.drawLinearGradient(backdrop, start: .zero, end: CGPoint(x: size.width, y: size.height), options: [])
     signature()
     context.setFillColor(UIColor(white: 1, alpha: 0.12).cgColor)
     context.fill(CGRect(x: 48, y: 108, width: 864, height: 1))
     let p = max(0, min(1, progress)), ease = 1 - pow(1 - p, 3)
     let hasPrevious = !previous.isEmpty
     let currentY: CGFloat = 118
-    let currentHeight: CGFloat = original.isEmpty ? 272 : 180
+    // Keep a full two-line translation at the large preset. The original
+    // starts at 334; even the first animation frame must stay above it.
+    let currentHeight: CGFloat = original.isEmpty ? 272 : 204
+    let travel: CGFloat = original.isEmpty ? 24 : 10
     if hasPrevious {
       text(previous, rect: CGRect(x: 48, y: 24, width: 644, height: 72), fontSize: 30, weight: .regular, opacity: 0.46)
     }
     // Keep text in separate bands even when a long sentence changes. The new
     // line settles upward without overlapping the previous line or disappearing.
-    text(current, rect: CGRect(x: 48, y: currentY + (hasPrevious ? 24 * (1 - ease) : 0), width: 864, height: currentHeight), fontSize: captionSize.pointSize, weight: .medium, opacity: hasPrevious ? 0.56 + 0.44 * ease : 1)
+    text(current, rect: CGRect(x: 48, y: currentY + (hasPrevious ? travel * (1 - ease) : 0), width: 864, height: currentHeight), fontSize: captionSize.pointSize, weight: .medium, opacity: hasPrevious ? 0.56 + 0.44 * ease : 1)
     if !original.isEmpty {
       text(original, rect: CGRect(x: 48, y: 334, width: 864, height: 80), fontSize: 32, weight: .regular, opacity: 0.62)
     }
@@ -68,7 +74,7 @@ enum LyricsPainter {
   private static func text(_ value: String, rect: CGRect, fontSize: CGFloat, weight: UIFont.Weight, opacity: CGFloat) {
     let paragraph = NSMutableParagraphStyle(); paragraph.alignment = .left; paragraph.lineBreakMode = .byWordWrapping; paragraph.lineSpacing = 8
     let font = UIFontMetrics.default.scaledFont(for: .systemFont(ofSize: fontSize, weight: weight), maximumPointSize: fontSize * 1.5)
-    let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor(white: 1, alpha: opacity), .paragraphStyle: paragraph]
+    var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor(white: 1, alpha: opacity), .paragraphStyle: paragraph]
     let visible = String(value.suffix(400)).trimmingCharacters(in: .whitespacesAndNewlines)
     guard !visible.isEmpty else { return }
     func height(of candidate: String) -> CGFloat {
@@ -80,6 +86,15 @@ enum LyricsPainter {
     if value.count <= 400 {
       let measured = height(of: visible)
       if measured <= floor(rect.height) { draw(visible, height: measured); return }
+    }
+    // The PiP canvas cannot grow with Dynamic Type. Prefer two complete lines
+    // over discarding the beginning of an otherwise short sentence.
+    if fontSize >= CaptionSize.small.pointSize, font.pointSize > fontSize {
+      let twoLines = floor((rect.height - paragraph.lineSpacing) * font.pointSize / (2 * font.lineHeight))
+      let adjusted = max(fontSize, min(twoLines, fontSize + (font.pointSize - fontSize) / 2))
+      attributes[.font] = font.withSize(adjusted)
+      let measured = height(of: visible)
+      if value.count <= 400, measured <= floor(rect.height) { draw(visible, height: measured); return }
     }
 
     // Keep the readable tail, trimming whole short words or one grapheme at a

@@ -1,0 +1,4 @@
+module OsuCaptionCore {
+  header "OsuCaptionCore.h"
+  export *
+}

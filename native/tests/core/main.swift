@@ -139,11 +139,34 @@ check(try heartbeatParser.append(packet(["key": "test-key", "event": "heartbeat"
 let defaultsName = "Osu.Tests.\(UUID().uuidString)"
 let defaults = UserDefaults(suiteName: defaultsName)!
 defer { defaults.removePersistentDomain(forName: defaultsName) }
-defaults.set("apple", forKey: "mimi.engine"); defaults.set("en-US", forKey: "mimi.source")
 SubtitleDefaults.migrate(defaults)
-check(defaults.string(forKey: "mimi.engine") == "alibaba" && defaults.string(forKey: "mimi.alibaba.source") == "auto" && defaults.string(forKey: "mimi.alibaba.target") == "zh", "old English demo default migrates to automatic recognition and Chinese subtitles")
+check(defaults.string(forKey: "mimi.engine") == "alibaba" && defaults.string(forKey: "mimi.alibaba.source") == "auto" &&
+      defaults.string(forKey: "mimi.alibaba.target") == "zh" && defaults.bool(forKey: "osu.automaticLanguageDefaultsV1"),
+      "fresh install defaults to automatic Alibaba recognition and Chinese subtitles")
 defaults.set("ja", forKey: "mimi.alibaba.source"); SubtitleDefaults.migrate(defaults)
 check(defaults.string(forKey: "mimi.alibaba.source") == "ja", "deliberate manual override survives subsequent launches")
+
+defaults.removePersistentDomain(forName: defaultsName)
+defaults.set("apple", forKey: "mimi.engine"); defaults.set("en-US", forKey: "mimi.source")
+defaults.set("", forKey: "mimi.target")
+defaults.set("ko", forKey: "mimi.alibaba.source"); defaults.set("ja", forKey: "mimi.alibaba.target")
+SubtitleDefaults.migrate(defaults)
+check(defaults.string(forKey: "mimi.engine") == "apple" && defaults.string(forKey: "mimi.source") == "en-US" &&
+      defaults.string(forKey: "mimi.target") == "", "first upgrade preserves explicit Apple transcription-only mode")
+check(defaults.string(forKey: "mimi.alibaba.source") == "ko" && defaults.string(forKey: "mimi.alibaba.target") == "ja",
+      "first upgrade preserves the inactive provider's language pair")
+
+defaults.removePersistentDomain(forName: defaultsName)
+defaults.set("ja-JP", forKey: "mimi.source"); defaults.set("", forKey: "mimi.target")
+SubtitleDefaults.migrate(defaults)
+check(defaults.string(forKey: "mimi.engine") == "apple", "early local language choices without an engine stay on device")
+
+defaults.removePersistentDomain(forName: defaultsName)
+defaults.set("openai", forKey: "mimi.engine"); defaults.set("ja-JP", forKey: "mimi.source")
+defaults.set("en", forKey: "mimi.alibaba.target")
+SubtitleDefaults.migrate(defaults)
+check(defaults.string(forKey: "mimi.engine") == "openai" && defaults.string(forKey: "mimi.alibaba.target") == "en" &&
+      defaults.string(forKey: "mimi.alibaba.source") == "auto", "explicit service wins and only missing language fields get defaults")
 check(LanguageSelection(source: "zh-CN", target: "zh-Hans").localSelection.target.isEmpty, "same-language Apple selection becomes original-only instead of unsupported")
 check(LanguageSelection(source: "ja-JP", target: "zh-Hans").localSelection.target == "zh-Hans", "different source and target retain translation")
 print("Capture, buffering and automatic-language checks passed.")

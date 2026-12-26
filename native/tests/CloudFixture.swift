@@ -14,13 +14,13 @@ import Network
   var onClose: (() -> Void)?
   var onAudio: ((Data) -> Void)?
   func send(_ text: String) async throws {
-    guard !closed else { throw AlibabaProtocol.Failure.transport }
+    guard !closed else { throw RealtimeFailure.transport }
     let object = try JSONSerialization.jsonObject(with: Data(text.utf8)) as! [String: Any]
     if object["type"] as? String == "session.update" && acknowledgeSetup { push(["type": "session.updated"]) }
     if object["type"] as? String == "session.finish" { sentFinish += 1; if acknowledgeFinish { push(["type": "session.finished"]) } }
     if object["type"] as? String == "input_audio_buffer.append" {
       sentAudio += 1
-      guard let audio = Data(base64Encoded: object["audio"] as? String ?? "") else { throw AlibabaProtocol.Failure.invalidEvent }
+      guard let audio = Data(base64Encoded: object["audio"] as? String ?? "") else { throw RealtimeFailure.invalidEvent }
       sentBytes += audio.count; onAudio?(audio)
       if streamingLyrics { replyWithLyrics() }
       else {
@@ -47,18 +47,18 @@ import Network
     if let waiting { self.waiting = nil; waiting.resume(returning: data) } else { messages.append(data) }
   }
   func receive() async throws -> Data {
-    if closed { throw AlibabaProtocol.Failure.transport }
+    if closed { throw RealtimeFailure.transport }
     if !messages.isEmpty { return messages.removeFirst() }
     return try await withCheckedThrowingContinuation { waiting = $0 }
   }
-  func ping() async throws { if closed { throw AlibabaProtocol.Failure.transport } }
+  func ping() async throws { if closed { throw RealtimeFailure.transport } }
   func confirmFinish() {
     guard !closed, sentFinish == 1 else { return }
     push(["type": "conversation.item.input_audio_transcription.completed", "item_id": "tail", "transcript": "最後の一文です。"])
     push(["type": "response.text.done", "response_id": "tail", "text": "这是最后一句。"])
     push(["type": "session.finished"])
   }
-  func close() { guard !closed else { return }; closed = true; waiting?.resume(throwing: AlibabaProtocol.Failure.transport); waiting = nil; messages.removeAll(); onClose?() }
+  func close() { guard !closed else { return }; closed = true; waiting?.resume(throwing: RealtimeFailure.transport); waiting = nil; messages.removeAll(); onClose?() }
 }
 
 // Controlled service responses for manual UI checks and controller regressions.
@@ -81,7 +81,7 @@ import Network
       sockets.append(socket)
       socket.onClose = { [weak self] in self?.writeState() }
       writeState()
-      return AlibabaClient(factory: { _ in socket })
+      return RealtimeClient(factory: { _ in socket })
     }, readCloudCredential: { [self] in key }, saveCloudCredential: { [self] in key = $0 }, removeCloudCredential: { [self] in key = nil }, requestBroadcast: picker)
   }
   private func writeState() {
@@ -197,7 +197,7 @@ import Network
 }
 
 @MainActor final class CloudFixture {
-  private var client: AlibabaClient?
+  private var client: RealtimeClient?
   private var done = false
   func run(completion: @escaping (Bool, String) -> Void) {
     let service = "com.yuxino.osu.tests." + UUID().uuidString
@@ -210,7 +210,7 @@ import Network
       try CloudCredentialStore.remove(service: service)
       guard try !CloudCredentialStore.isPresent(service: service) else { completion(false, "keychain_remove"); return }
     } catch { completion(false, "keychain_test_failed"); return }
-    let socket = FixtureRealtimeSocket(); let client = AlibabaClient(factory: { _ in socket }); self.client = client
+    let socket = FixtureRealtimeSocket(); let client = RealtimeClient(factory: { _ in socket }); self.client = client
     let picture = SubtitlePicture()
     picture.showsOriginal = true
     var ready = false, sources: [String] = [], captions: [String] = []
@@ -252,13 +252,13 @@ import Network
 }
 
 @MainActor final class CloudLifecycleFixture {
-  private var retained: AlibabaClient?
+  private var retained: RealtimeClient?
   func run(completion: @escaping (Bool, String) -> Void) {
     Task { @MainActor in
       // Immediate stop and restart must invalidate the old socket's completion.
       let old = FixtureRealtimeSocket(), fresh = FixtureRealtimeSocket()
       var factories = 0, ready = 0, sources = 0, failures = 0
-      let client = AlibabaClient(factory: { _ in factories += 1; return factories == 1 ? old : fresh })
+      let client = RealtimeClient(factory: { _ in factories += 1; return factories == 1 ? old : fresh })
       retained = client
       client.onReady = { ready += 1 }; client.onSource = { _, _, _ in sources += 1 }; client.onFailure = { _ in failures += 1 }
       do {
@@ -273,7 +273,7 @@ import Network
       // While setup stalls, retain only the newest two seconds. The same
       // connection must send those chunks in order as soon as setup completes.
       let blocked = FixtureRealtimeSocket(); blocked.acknowledgeSetup = false
-      let overloaded = AlibabaClient(factory: { _ in blocked }); retained = overloaded
+      let overloaded = RealtimeClient(factory: { _ in blocked }); retained = overloaded
       var errors = 0, resumed = false, delivered: [Data] = []
       blocked.onAudio = { delivered.append($0) }
       overloaded.onFailure = { _ in errors += 1 }
@@ -293,7 +293,7 @@ import Network
 
       // A server that never confirms finish cannot leave an invisible session open.
       let silent = FixtureRealtimeSocket(); silent.acknowledgeFinish = false
-      let finishing = AlibabaClient(factory: { _ in silent }); retained = finishing
+      let finishing = RealtimeClient(factory: { _ in silent }); retained = finishing
       var finishResult: Bool?
       finishing.onReady = { [weak finishing] in finishing?.finish { finishResult = $0 } }
       try? finishing.start(key: "fixture-only", source: "ja", target: "zh")

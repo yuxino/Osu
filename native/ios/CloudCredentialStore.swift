@@ -1,10 +1,31 @@
 import Foundation
 import Security
 
+extension SubtitleEngine {
+  // Preserve the original Alibaba service and account for existing installations.
+  var credentialService: String { "com.yuxino.osu.\(rawValue)" }
+}
+
+struct CloudCredentials {
+  let isPresent: (String) throws -> Bool
+  let read: (String) throws -> String?
+  let save: (String, String) throws -> Void
+  let remove: (String) throws -> Void
+
+  static let keychain = CloudCredentials(
+    isPresent: CloudCredentialStore.isPresent, read: CloudCredentialStore.read,
+    save: CloudCredentialStore.save, remove: CloudCredentialStore.remove
+  )
+}
+
 enum CloudCredentialStore {
   enum Failure: Error { case unavailable, invalid }
-  private static func query(_ service: String) -> [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: "beijing-api-key", kSecAttrSynchronizable as String: false] }
-  static func isPresent(service: String = "com.yuxino.osu.alibaba") throws -> Bool {
+  private static func query(_ service: String) -> [String: Any] {
+    [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+     kSecAttrAccount as String: service == SubtitleEngine.alibaba.credentialService ? "beijing-api-key" : "api-key",
+     kSecAttrSynchronizable as String: false]
+  }
+  static func isPresent(service: String) throws -> Bool {
     let query = query(service)
     var q = query; q[kSecReturnAttributes as String] = true; q[kSecMatchLimit as String] = kSecMatchLimitOne
     var attributes: CFTypeRef?
@@ -12,7 +33,7 @@ enum CloudCredentialStore {
     if status == errSecItemNotFound { return false }
     guard status == errSecSuccess else { DiagnosticStore.shared.record("credential", "lookup_failed", metrics: ["code": Double(status)]); throw Failure.unavailable }; return true
   }
-  static func read(service: String = "com.yuxino.osu.alibaba") throws -> String? {
+  static func read(service: String) throws -> String? {
     let query = query(service)
     var q = query; q[kSecReturnData as String] = true; q[kSecMatchLimit as String] = kSecMatchLimitOne
     var result: CFTypeRef?
@@ -25,7 +46,7 @@ enum CloudCredentialStore {
     let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     return (8...512).contains(value.utf8.count) && value.unicodeScalars.allSatisfy { $0.value >= 33 && $0.value <= 126 }
   }
-  static func save(_ raw: String, service: String = "com.yuxino.osu.alibaba") throws {
+  static func save(_ raw: String, service: String) throws {
     let query = query(service)
     let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     guard isValid(value) else { throw Failure.invalid }
@@ -36,7 +57,7 @@ enum CloudCredentialStore {
       guard SecItemAdd(add as CFDictionary, nil) == errSecSuccess else { throw Failure.unavailable }
     } else if status != errSecSuccess { throw Failure.unavailable }
   }
-  static func remove(service: String = "com.yuxino.osu.alibaba") throws {
+  static func remove(service: String) throws {
     let query = query(service)
     let status = SecItemDelete(query as CFDictionary)
     guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.unavailable }

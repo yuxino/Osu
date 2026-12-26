@@ -1,4 +1,5 @@
 require 'xcodeproj'
+require_relative 'caption-core'
 require 'fileutils'
 root = File.expand_path('..', __dir__)
 dir = File.join(root, 'ios', 'SimulatorHarness')
@@ -14,6 +15,11 @@ sources << File.join(root, 'native/tests/StreamEnduranceFixture.swift')
 sources << File.join(root, 'native/tests/MotionFixture.swift')
 sources << File.join(root, 'native/tests/InteractionFixture.swift')
 sources << File.join(root, 'native/tests/IslandFixture.swift')
+sources << File.join(root, 'native/tests/RealtimeProviderFixture.swift')
+sources << File.join(root, 'native/tests/AppleCaptionFixture.swift')
+link_caption_core(t, '$(PROJECT_DIR)/../..')
+sources << File.join(root, 'native/tests/WalkthroughFixture.swift')
+sources << File.join(root, 'native/tests/ServiceIsolationFixture.swift')
 sources.each { |f| t.source_build_phase.add_file_reference(g.new_file(f)) }
 t.resources_build_phase.add_file_reference(g.new_file(File.join(root, 'assets/brand/osu-portrait.png')))
 t.build_configurations.each do |c|

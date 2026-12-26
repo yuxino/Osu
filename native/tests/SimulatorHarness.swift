@@ -13,6 +13,7 @@ final class SimulatorHarness: UIResponder, UIApplicationDelegate {
   private let lifecycle = CloudLifecycleFixture()
   private let cloudUI = CloudUIFixture()
   private let interactions = InteractionFixture()
+  private let isolation = ServiceIsolationFixture()
   private let captureStartup = CaptureStartupFixture()
   private let sessionFinish = SessionFinishFixture()
   private let endurance = StreamEnduranceFixture()
@@ -29,7 +30,8 @@ final class SimulatorHarness: UIResponder, UIApplicationDelegate {
     let motion = arguments.contains("--verify-motion") || arguments.contains("--verify-reduced-motion")
     if arguments.contains("--verify-island-in-process") { w.rootViewController = UIViewController() }
     else if motion { w.rootViewController = UIViewController() }
-    else if arguments.contains("--verify-interactions") || arguments.contains("--interactions-ui") || arguments.contains("--example-ui") { w.rootViewController = interactions.controller() }
+    else if arguments.contains("--verify-isolation") { w.rootViewController = isolation.controller() }
+    else if arguments.contains("--verify-walkthrough") || arguments.contains("--verify-interactions") || arguments.contains("--interactions-ui") || arguments.contains("--example-ui") { w.rootViewController = interactions.controller() }
     else if arguments.contains("--broadcast-ui") { w.rootViewController = cloudUI.controller(ready: true, systemPicker: true) }
     else if stream { w.rootViewController = endurance.controller() }
     else if arguments.contains("--verify-session-finish") || backgroundFinish { w.rootViewController = sessionFinish.controller(systemBackground: backgroundFinish) }
@@ -44,6 +46,8 @@ final class SimulatorHarness: UIResponder, UIApplicationDelegate {
       if let data = try? JSONSerialization.data(withJSONObject: ["events": events, "touchUpInside": UIControl.Event.touchUpInside.rawValue]) { try? data.write(to: url, options: .atomic) }
     }
     if motion, let view = w.rootViewController?.view { MotionFixture.run(in: view, reduced: arguments.contains("--verify-reduced-motion")) { [weak self] ok, result in self?.finish(ok, result) } }
+    if arguments.contains("--verify-providers") { RealtimeProviderFixture.run { [weak self] ok, result in self?.finish(ok, result) } }
+    if arguments.contains("--verify-apple-captions") { let result = AppleCaptionFixture.run(); finish(result.0, result.1) }
     if arguments.contains("--verify-lyrics-layout") { let result = LyricsRenderFixture.run(); finish(result.0, result.1) }
     if arguments.contains("--export-lyrics") {
       Task { @MainActor in
@@ -57,6 +61,8 @@ final class SimulatorHarness: UIResponder, UIApplicationDelegate {
       captureStartup.run(controller: controller, fixture: cloudUI) { [weak self] ok, result in self?.finish(ok, result) }
     }
     if let controller = w.rootViewController as? MimiPrototypeController {
+      if arguments.contains("--verify-isolation") { isolation.run(controller) { [weak self] ok, result in self?.finish(ok, result) } }
+      if arguments.contains("--verify-walkthrough") { WalkthroughFixture.run(controller) { [weak self] ok, result in self?.finish(ok, result) } }
       if arguments.contains("--example-ui") { try? interactions.showExample(in: controller) }
       if arguments.contains("--verify-interactions") { interactions.run(controller) { [weak self] ok, result in self?.finish(ok, result) } }
       if stream { endurance.run(controller: controller, duration: arguments.contains("--verify-stream-endurance") ? 900 : 12) { [weak self] ok, result in self?.finish(ok, result) } }

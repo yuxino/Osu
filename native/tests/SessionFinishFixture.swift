@@ -22,7 +22,7 @@ import Network
     UserDefaults.standard.set("zh", forKey: "mimi.alibaba.target")
     return MimiPrototypeController(makeCloudClient: { [self] in
       let socket = FixtureRealtimeSocket(); socket.acknowledgeFinish = false; sockets.append(socket)
-      return AlibabaClient(factory: { _ in socket })
+      return RealtimeClient(factory: { _ in socket })
     }, readCloudCredential: { "fixture-only" }, requestBroadcast: { [self] in pickerRequests += 1; return true }, picture: picture, backgroundTasks: tasks.provider)
   }
 

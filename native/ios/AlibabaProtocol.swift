@@ -1,12 +1,10 @@
 import Foundation
 
-enum SubtitleEngine: String { case apple, alibaba }
-
 enum AlibabaProtocol {
-  static let endpoint = URL(string: "wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen3.5-livetranslate-flash-realtime")!
+  static let endpoint = URL(string: "wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=\(SubtitleEngine.alibaba.model)")!
   static let sources = ["auto", "zh", "en", "ja", "ko"]
   static let targets = ["zh", "en", "ja"]
-  enum Failure: Int, Error { case invalidConfiguration = 1, invalidEvent, oversized, authentication, quota, service, timeout, transport, overload }
+  typealias Failure = RealtimeFailure
   enum Event: Equatable {
     case ready, finished, ignored
     case itemCreated(String, previousID: String)
@@ -90,36 +88,5 @@ struct LivePairAligner {
     // An unknown or evicted output must not replace a newer sentence.
     guard let source = links.last(where: { $0.item == itemID })?.source else { return nil }
     return "source:" + source
-  }
-}
-
-// Realtime captions must never die because a handshake was slow. The queue
-// holds the newest two seconds of PCM; overflow drops the oldest audio (it has
-// already played) instead of failing the session.
-struct BoundedAudioQueue {
-  static let capacity = 64000
-  private(set) var bytes = 0
-  private var chunks: [Data] = []
-  mutating func append(_ data: Data) {
-    guard !data.isEmpty, data.count % 2 == 0, data.count <= 32768, data.count <= Self.capacity else { return }
-    chunks.append(data); bytes += data.count
-    while bytes > Self.capacity, !chunks.isEmpty {
-      bytes -= chunks.removeFirst().count
-    }
-    while chunks.count > 256, !chunks.isEmpty {
-      bytes -= chunks.removeFirst().count
-    }
-  }
-  mutating func next() -> Data? { guard !chunks.isEmpty else { return nil }; let data = chunks.removeFirst(); bytes -= data.count; return data }
-  mutating func clear() { chunks.removeAll(); bytes = 0 }
-}
-
-struct CloudPreviewGate {
-  private var finals: [String] = []
-  mutating func accept(id: String, final: Bool) -> Bool {
-    guard !id.isEmpty else { return true }
-    guard !finals.contains(id) else { return false }
-    if final { finals.append(id); if finals.count > 32 { finals.removeFirst() } }
-    return true
   }
 }

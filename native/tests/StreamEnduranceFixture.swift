@@ -19,7 +19,7 @@ import Network
     UserDefaults.standard.set("auto", forKey: "mimi.alibaba.source")
     UserDefaults.standard.set("zh", forKey: "mimi.alibaba.target")
     socket.streamingLyrics = true; socket.acknowledgeFinish = false
-    return MimiPrototypeController(makeCloudClient: { [socket] in AlibabaClient(factory: { _ in socket }) }, readCloudCredential: { "fixture-only" }, requestBroadcast: { [self] in pickerRequests += 1; return true }, picture: picture)
+    return MimiPrototypeController(makeCloudClient: { [socket] in RealtimeClient(factory: { _ in socket }) }, readCloudCredential: { "fixture-only" }, requestBroadcast: { [self] in pickerRequests += 1; return true }, picture: picture)
   }
 
   func run(controller: MimiPrototypeController, duration: Int, completion: @escaping (Bool, String) -> Void) {

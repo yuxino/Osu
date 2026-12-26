@@ -1,0 +1,19 @@
+[package]
+name = "osu-caption-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+mimi-core = { path = "vendor/mimi-core" }
+
+[profile.release]
+opt-level = "s"
+strip = "debuginfo"
+lto = "thin"
+codegen-units = 1

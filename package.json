@@ -20,7 +20,8 @@
     "ios:device": "expo run:ios --device --configuration Release",
     "ios:ipa": "python3 scripts/ipa.py",
     "ios:verify-ipa": "python3 scripts/ipa.py --verify",
-    "ios:configure": "bundle exec ruby scripts/configure-ios-prototype.rb",
+    "ios:rust": "scripts/build-caption-core.sh",
+    "ios:configure": "npm run ios:rust && bundle exec ruby scripts/configure-ios-prototype.rb",
     "ios:prebuild": "expo prebuild --platform ios --no-install --no-clean"
   },
   "private": true,

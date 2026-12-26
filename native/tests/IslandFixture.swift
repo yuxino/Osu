@@ -19,7 +19,7 @@ import UIKit
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { throw IslandConfiguration.Failure.invalid }
         let socket = FixtureRealtimeSocket()
         let config = IslandConfiguration(key: "fixture", credential: "fixture-only", source: "ja", target: "zh", showsOriginal: true)
-        let session = try BroadcastIslandSession(configuration: config, makeClient: { AlibabaClient(factory: { _ in socket }) })
+        let session = try BroadcastIslandSession(configuration: config, makeClient: { RealtimeClient(factory: { _ in socket }) })
         self.session = session
         session.append(Data([0, 1, 2, 3]))
         try await Task.sleep(nanoseconds: 2_000_000_000)
