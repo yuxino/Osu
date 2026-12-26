@@ -1,18 +1,18 @@
 import UIKit
 
 extension SubtitleEngine {
-  var credentialTitle: String { self == .alibaba ? "阿里云密钥" : "\(displayName) 密钥" }
-  var addKeyTitle: String { self == .alibaba ? "添加阿里云密钥" : "添加 \(credentialTitle)" }
+  var credentialTitle: String { self == .alibaba ? L10n.text("alibabaKey") : L10n.text("serviceKey", displayName) }
+  var addKeyTitle: String { self == .alibaba ? L10n.text("addAlibabaKey") : L10n.text("addServiceKey", credentialTitle) }
   var recipient: String {
     switch self {
-    case .alibaba: return "阿里云（北京）"
+    case .alibaba: return L10n.text("alibabaRecipient")
     case .gemini: return "Google Gemini"
     default: return displayName
     }
   }
   var keySource: String {
     switch self {
-    case .alibaba: return "阿里云百炼北京地域"
+    case .alibaba: return L10n.text("alibabaPortal")
     case .openAI: return "OpenAI Platform"
     case .gemini: return "Google AI Studio"
     case .apple: return ""
@@ -51,38 +51,33 @@ final class CloudCredentialController: UIViewController, UITextFieldDelegate {
   }
   required init?(coder: NSCoder) { fatalError("Use init()") }
 
-  private func label(_ text: String, style: UIFont.TextStyle, color: UIColor = OsuTheme.muted) -> UILabel {
-    let l = UILabel(); l.text = text; l.numberOfLines = 0; l.textColor = color
-    l.font = .preferredFont(forTextStyle: style); l.adjustsFontForContentSizeCategory = true
-    return l
-  }
   override func viewDidLoad() {
     super.viewDidLoad()
+    OsuUI.localize(navigationController?.view ?? view)
+    OsuUI.localize(view)
     view.backgroundColor = OsuTheme.background
     title = engine.credentialTitle
-    navigationItem.leftBarButtonItem = UIBarButtonItem(title: "取消", style: .plain, target: self, action: #selector(cancel))
+    navigationItem.leftBarButtonItem = UIBarButtonItem(title: L10n.text("cancel"), style: .plain, target: self, action: #selector(cancel))
     navigationController?.navigationBar.tintColor = OsuTheme.accent
     scroll.keyboardDismissMode = .interactive; scroll.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(scroll)
     let stack = UIStackView(); stack.axis = .vertical; stack.spacing = 16
     stack.translatesAutoresizingMaskIntoConstraints = false; scroll.addSubview(stack)
 
-    let heading = label(hasSavedKey ? "更换密钥" : "连接 \(engine.displayName)", style: .title2, color: OsuTheme.ink)
+    let heading = OsuUI.label(hasSavedKey ? L10n.text("changeKey") : L10n.text("connectService", engine.displayName), style: .title2, color: OsuTheme.ink)
     heading.accessibilityTraits.insert(.header); stack.addArrangedSubview(heading)
-    let disclosure = UIStackView(); disclosure.axis = .vertical; disclosure.spacing = 8
-    disclosure.backgroundColor = OsuTheme.soft; disclosure.layer.cornerRadius = 18; disclosure.layer.cornerCurve = .continuous
-    disclosure.isLayoutMarginsRelativeArrangement = true
-    disclosure.directionalLayoutMargins = .init(top: 16, leading: 16, bottom: 16, trailing: 16)
-    let model = label(engine.model, style: .subheadline, color: OsuTheme.accent)
+    let disclosure = OsuUI.card(OsuTheme.soft)
+    let model = OsuUI.label(engine.model, style: .subheadline, color: OsuTheme.accent)
     model.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .systemFont(ofSize: 15, weight: .medium), maximumPointSize: 22)
     model.lineBreakMode = .byCharWrapping; model.accessibilityIdentifier = "credential.model"
-    let destination = label("音频会在广播开始后发送到 \(engine.recipient)，由你的账户按用量计费。保存密钥不会发起请求。", style: .subheadline, color: OsuTheme.ink)
+    let destination = OsuUI.label(L10n.text("uploadPolicy", engine.recipient), style: .subheadline, color: OsuTheme.ink)
     destination.accessibilityIdentifier = "credential.destination"
     disclosure.addArrangedSubview(model); disclosure.addArrangedSubview(destination); stack.addArrangedSubview(disclosure)
 
-    let fieldTitle = label("\(engine.keySource) API Key", style: .headline, color: OsuTheme.ink)
+    let fieldTitle = OsuUI.label("\(engine.keySource) API Key", style: .headline, color: OsuTheme.ink)
     stack.addArrangedSubview(fieldTitle); stack.setCustomSpacing(8, after: fieldTitle)
-    field.placeholder = hasSavedKey ? "粘贴新的 API Key" : "粘贴 API Key"
+    field.semanticContentAttribute = .forceLeftToRight
+    field.placeholder = hasSavedKey ? L10n.text("pasteNewKey") : L10n.text("pasteKey")
     field.accessibilityLabel = fieldTitle.text; field.accessibilityIdentifier = "credential.input"
     field.isSecureTextEntry = true; field.autocorrectionType = .no; field.autocapitalizationType = .none
     field.spellCheckingType = .no; field.smartQuotesType = .no; field.smartDashesType = .no
@@ -96,20 +91,20 @@ final class CloudCredentialController: UIViewController, UITextFieldDelegate {
     feedback.numberOfLines = 0; feedback.font = .preferredFont(forTextStyle: .footnote)
     feedback.adjustsFontForContentSizeCategory = true; feedback.accessibilityIdentifier = "credential.feedback"
     feedback.isHidden = true; stack.addArrangedSubview(feedback); stack.setCustomSpacing(8, after: field)
-    stack.addArrangedSubview(label("密钥只保存在本机系统钥匙串。不同服务的密钥分开存放。" + (hasSavedKey ? "保存后才会替换原密钥。" : ""), style: .footnote))
+    stack.addArrangedSubview(OsuUI.label([L10n.text("keyPrivacy"), hasSavedKey ? L10n.text("replaceAfterSave") : nil].compactMap { $0 }.joined(separator: " "), style: .footnote))
 
     if let url = engine.keyURL {
       let help = UIButton(type: .system); var config = UIButton.Configuration.plain()
-      config.title = "获取 API Key"; config.baseForegroundColor = OsuTheme.accent
+      config.title = L10n.text("getKey"); config.baseForegroundColor = OsuTheme.accent
       config.image = UIImage(systemName: "arrow.up.right"); config.imagePlacement = .trailing; config.imagePadding = 8
       config.contentInsets = .zero; help.configuration = config; help.contentHorizontalAlignment = .leading
       help.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-      help.accessibilityHint = "打开\(engine.keySource)网站"
+      help.accessibilityHint = L10n.text("openPortal", engine.keySource)
       help.addAction(UIAction { _ in UIApplication.shared.open(url) }, for: .touchUpInside)
       stack.addArrangedSubview(help)
     }
     if hasSavedKey { addRemoval(to: stack) }
-    var config = UIButton.Configuration.filled(); config.title = "保存密钥"
+    var config = UIButton.Configuration.filled(); config.title = L10n.text("saveKey")
     config.baseBackgroundColor = OsuTheme.accent; config.baseForegroundColor = OsuTheme.onAccent
     config.cornerStyle = .large; config.contentInsets = .init(top: 16, leading: 24, bottom: 16, trailing: 24)
     saveButton.configuration = config; saveButton.accessibilityIdentifier = "credential.save"
@@ -133,17 +128,17 @@ final class CloudCredentialController: UIViewController, UITextFieldDelegate {
     edited()
   }
   private func addRemoval(to stack: UIStackView) {
-    var config = UIButton.Configuration.plain(); config.title = "移除已保存密钥"
+    var config = UIButton.Configuration.plain(); config.title = L10n.text("removeKey")
     config.baseForegroundColor = .systemRed; config.contentInsets = .zero
     removeButton.configuration = config; removeButton.contentHorizontalAlignment = .leading
     removeButton.accessibilityIdentifier = "credential.remove"
     removeButton.addTarget(self, action: #selector(confirmRemoval), for: .touchUpInside)
-    let prompt = label("移除 \(engine.credentialTitle)？下次使用此服务时需重新添加。", style: .subheadline, color: OsuTheme.ink)
+    let prompt = OsuUI.label(L10n.text("removeQuestion", engine.credentialTitle), style: .subheadline, color: OsuTheme.ink)
     let keep = UIButton(type: .system), confirm = UIButton(type: .system)
-    var keepConfig = UIButton.Configuration.tinted(); keepConfig.title = "保留密钥"; keepConfig.baseForegroundColor = OsuTheme.accent
+    var keepConfig = UIButton.Configuration.tinted(); keepConfig.title = L10n.text("keepKey"); keepConfig.baseForegroundColor = OsuTheme.accent
     keep.configuration = keepConfig; keep.accessibilityIdentifier = "credential.keep"
     keep.addTarget(self, action: #selector(keepKey), for: .touchUpInside)
-    var confirmConfig = UIButton.Configuration.tinted(); confirmConfig.title = "确认移除"; confirmConfig.baseForegroundColor = .systemRed
+    var confirmConfig = UIButton.Configuration.tinted(); confirmConfig.title = L10n.text("confirmRemove"); confirmConfig.baseForegroundColor = .systemRed
     confirm.configuration = confirmConfig; confirm.accessibilityIdentifier = "credential.confirmRemoval"
     confirm.addTarget(self, action: #selector(remove), for: .touchUpInside)
     for button in [removeButton, keep, confirm] {
@@ -180,7 +175,7 @@ final class CloudCredentialController: UIViewController, UITextFieldDelegate {
     let value = field.text ?? "", valid = CloudCredentialStore.isValid(value)
     saveButton.isEnabled = valid
     let wasHidden = feedback.isHidden
-    feedback.text = "请检查密钥长度和空格"
+    feedback.text = L10n.text("invalidKey")
     feedback.textColor = OsuTheme.muted; feedback.isHidden = value.isEmpty || valid
     navigationController?.isModalInPresentation = !value.isEmpty
     if field.isFirstResponder && wasHidden != feedback.isHidden {
@@ -193,7 +188,7 @@ final class CloudCredentialController: UIViewController, UITextFieldDelegate {
     guard CloudCredentialStore.isValid(value) else { edited(); return }
     do { try saveKey(value); field.text = ""; view.endEditing(true); dismiss(animated: true) { [onChanged] in onChanged(true) } }
     catch {
-      feedback.text = "未能保存到系统钥匙串。输入已保留，请重试。"
+      feedback.text = L10n.text("saveFailed")
       feedback.textColor = .systemRed; feedback.isHidden = false; reveal(feedback)
       UIAccessibility.post(notification: .announcement, argument: feedback.text)
     }
@@ -213,7 +208,7 @@ final class CloudCredentialController: UIViewController, UITextFieldDelegate {
     guard !confirmation.isHidden else { return }
     do { try removeKey(); field.text = ""; dismiss(animated: true) { [onChanged] in onChanged(false) } }
     catch {
-      removalFeedback.text = "未能移除密钥，请重试。"; removalFeedback.isHidden = false; reveal(removalFeedback)
+      removalFeedback.text = L10n.text("removeFailed"); removalFeedback.isHidden = false; reveal(removalFeedback)
       UIAccessibility.post(notification: .announcement, argument: removalFeedback.text)
     }
   }

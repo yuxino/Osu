@@ -4,13 +4,13 @@ enum PairReadiness: String {
   case checking, checkFailed, transcriptionOnly, installed, needsDownload, unsupported, requiresNewerOS
   var message: String {
     switch self {
-    case .checkFailed: return "暂时无法检查翻译资源，请重新检查或选择仅显示原文。"
-    case .checking: return "正在检查语言资源…"
-    case .transcriptionOnly: return "只显示原文，不进行翻译。"
-    case .installed: return "翻译语言包已下载，可在设备上处理。"
-    case .needsDownload: return "支持此语言组合；请先准备并下载翻译语言包。"
-    case .unsupported: return "系统不支持此翻译组合；请选择其他目标语言或仅显示原文。"
-    case .requiresNewerOS: return "此版本的本地翻译需要 iOS 26；仍可选择仅显示原文。"
+    case .checkFailed: return L10n.text("checkFailed")
+    case .checking: return L10n.text("checking")
+    case .transcriptionOnly: return L10n.text("originalOnlyHint")
+    case .installed: return L10n.text("installed")
+    case .needsDownload: return L10n.text("needsDownload")
+    case .unsupported: return L10n.text("unsupported")
+    case .requiresNewerOS: return L10n.text("needsNewerOS")
     }
   }
   var canStart: Bool { self == .installed || self == .transcriptionOnly }
@@ -30,8 +30,11 @@ struct LanguageSelection: Equatable {
     if language.languageCode?.identifier == "zh", let script = language.script?.identifier { return "zh-\(script)" }
     return language.minimalIdentifier
   }
+  static func pair(_ source: String, _ target: String) -> String {
+    L10n.rtl ? "\u{2068}\(source)\u{2069} ← \u{2068}\(target)\u{2069}" : source + " → " + target
+  }
   static func display(_ identifier: String) -> String {
-    let locale = Locale(identifier: "zh-Hans")
+    let locale = L10n.locale
     if let name = locale.localizedString(forIdentifier: identifier) { return name }
     // Foundation can name the base locale even when it lacks this Speech variant.
     if identifier.hasSuffix("-translit"),

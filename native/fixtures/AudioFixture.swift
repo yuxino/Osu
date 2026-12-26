@@ -55,14 +55,17 @@ final class PictureFixtureController: UIViewController {
       let button = UIButton(type: .system); button.setTitle(title, for: .normal); button.addTarget(self, action: action, for: .touchUpInside); stack.addArrangedSubview(button)
     }
     details.numberOfLines = 0; details.font = .monospacedSystemFont(ofSize: 12, weight: .regular); stack.addArrangedSubview(details)
-    picture.onStatus = { [weak self] text in self?.status.text = text }
+    picture.onStatus = { [weak self] key in
+      // This fixture only runs the demo while its preview is visible.
+      if key == "pipClosed" { self?.stopPicture() }
+      else { self?.status.text = L10n.text(key) }
+    }
     picture.onEvent = { [weak self] event, error in
       guard let self else { return }
       var row: [String: Any] = ["event": event, "timestamp": ISO8601DateFormatter().string(from: Date())]
       if let error { row["errorCode"] = (error as NSError).code }
       self.events.append(row); self.events = Array(self.events.suffix(40)); self.writeStatus()
     }
-    picture.onClosed = { [weak self] in self?.stopPicture() }
     timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.writeStatus() }
     picture.showStill(); writeStatus()
   }

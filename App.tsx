@@ -3,6 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 import { NativeModules, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 export default function App() {
+  const labels = NativeModules.MimiPrototype;
   const available = Platform.OS === 'ios' && typeof NativeModules.MimiPrototype?.open === 'function';
   useEffect(() => {
     if (available) NativeModules.MimiPrototype.open();
@@ -10,9 +11,9 @@ export default function App() {
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Osu</Text>
-      <Text style={styles.description}>听懂此刻。</Text>
+      <Text style={styles.description}>{labels?.tagline ?? 'Follow along in the moment.'}</Text>
       <Pressable disabled={!available} accessibilityRole="button" onPress={() => NativeModules.MimiPrototype.open()} style={styles.button}>
-        <Text style={styles.buttonText}>{available ? '打开字幕' : '请使用 iPhone 版本'}</Text>
+        <Text style={styles.buttonText}>{available ? labels.openCaptions : labels?.iphoneOnly ?? 'Use the iPhone app'}</Text>
       </Pressable>
       <StatusBar style="auto" />
     </View>

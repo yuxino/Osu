@@ -24,6 +24,9 @@ final class SimulatorHarness: UIResponder, UIApplicationDelegate {
   func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
     let w = UIWindow(frame: UIScreen.main.bounds)
     let arguments = ProcessInfo.processInfo.arguments
+    // Legacy fixtures assert the Simplified Chinese copy. Only the isolated test
+    // bundle uses this override. Full-app UI tests start with system defaults.
+    if arguments.contains(where: { $0.hasPrefix("--verify-") }) { L10n.select("zh-Hans") }
     let category = AVAudioSession.sharedInstance().category, mode = AVAudioSession.sharedInstance().mode
     let backgroundFinish = arguments.contains("--verify-background-finish") || arguments.contains("--verify-background-timeout")
     let stream = arguments.contains("--verify-stream-smoke") || arguments.contains("--verify-stream-endurance")

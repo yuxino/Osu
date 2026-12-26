@@ -5,8 +5,8 @@ enum SubtitleEngine: String, CaseIterable {
   var isCloud: Bool { self != .apple }
   var displayName: String {
     switch self {
-    case .apple: return "Apple 本地"
-    case .alibaba: return "阿里云"
+    case .apple: return L10n.text("appleLocal")
+    case .alibaba: return L10n.text("alibaba")
     case .openAI: return "OpenAI"
     case .gemini: return "Gemini"
     }

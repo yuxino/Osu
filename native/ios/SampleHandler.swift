@@ -49,14 +49,14 @@ final class SampleHandler: RPBroadcastSampleHandler {
             guard let self, let c, self.connection === c, !self.stopped, case .waiting = c.state else { return }
             c.restart()
           }
-        case .failed(let error): self.log.record("transport", "failed", error: error); self.end("字幕接收器不可用：\(error.localizedDescription)")
+        case .failed(let error): self.log.record("transport", "failed", error: error); self.end(L10n.text("receiverUnavailable", error.localizedDescription))
         default: break
         }
       }
       c.start(queue: self.queue)
       self.queue.asyncAfter(deadline: .now() + 8) { [weak self] in
         guard let self, !self.ready, !self.stopped else { return }
-        self.log.record("transport", "host_timeout"); self.end("收音未能接通，已停止。请回到 Osu 重新开始。")
+        self.log.record("transport", "host_timeout"); self.end(L10n.text("notConnected"))
       }
     }
   }
@@ -66,7 +66,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
       guard let self, !self.stopped else { return }
       if let data, !data.isEmpty {
         self.configurationBytes.append(data)
-        guard self.configurationBytes.count <= 8192, !self.islandRequested else { self.end("字幕配置无效，请重新开始。"); return }
+        guard self.configurationBytes.count <= 8192, !self.islandRequested else { self.end(L10n.text("invalidConfig")); return }
         if let newline = self.configurationBytes.firstIndex(of: 10) {
           do {
             let configuration = try IslandConfiguration.decode(Data(self.configurationBytes.prefix(upTo: newline)), key: MimiWire.key)
@@ -76,7 +76,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
               guard let self else { return }
               do {
                 let session = try BroadcastIslandSession(configuration: configuration)
-                session.onFailure = { [weak self] in self?.queue.async { [weak self] in self?.end("灵动岛字幕已结束，请回到 Osu 检查实时活动权限、网络和阿里云配置。") } }
+                session.onFailure = { [weak self] in self?.queue.async { [weak self] in self?.end(L10n.text("islandEnded")) } }
                 self.queue.async {
                   guard !self.stopped else { Task { @MainActor in session.stop() }; return }
                   self.island = session
@@ -84,13 +84,13 @@ final class SampleHandler: RPBroadcastSampleHandler {
                   Task { @MainActor in while let data = delivery.next() { session.append(data) } }
                 }
               } catch BroadcastIslandSession.Failure.activityUnavailable {
-                self.queue.async { self.end("无法在此设备上启动灵动岛字幕，请回到 Osu 切换为画中画。重复开始广播无法解决此问题。") }
-              } catch { self.queue.async { self.end("无法启动字幕服务，请回到 Osu 检查配置。") } }
+                self.queue.async { self.end(L10n.text("islandUnavailable")) }
+              } catch { self.queue.async { self.end(L10n.text("serviceUnavailable")) } }
             }
-          } catch { self.end("字幕配置无效，请重新开始。"); return }
+          } catch { self.end(L10n.text("invalidConfig")); return }
         }
       }
-      if complete || error != nil { self.log.record("transport", "host_closed", error: error); self.end("字幕会话已停止。") }
+      if complete || error != nil { self.log.record("transport", "host_closed", error: error); self.end(L10n.text("sessionStopped")) }
       else { self.watchHost(c) }
     }
   }
@@ -136,7 +136,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
       if islandRequested {
         switch islandDelivery.append(data) {
         case .buffered, .closed: break
-        case .overflow: end("字幕处理跟不上播放速度，请重新开始。")
+        case .overflow: end(L10n.text("subtitlesOverflow"))
         case .schedule:
           let delivery = islandDelivery
           // The queue owns the session reference; the client runs on MainActor.
@@ -146,7 +146,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
         return
       }
       do { try backlog.append(data) }
-      catch { log.record("audio", "buffer_overflow"); end("音频处理跟不上播放速度，已停止收音。请回到 Osu 重新开始。"); return }
+      catch { log.record("audio", "buffer_overflow"); end(L10n.text("restartOverflow")); return }
       frames += 1
       if Date().timeIntervalSince(lastLog) >= 5 { lastLog = Date(); log.record("audio", "counters", metrics: ["audioFrames": Double(frames), "dropped": Double(dropped), "conversionFailures": Double(conversionFailures)]) }
       drain()
@@ -155,7 +155,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
 
   private func sendEvent(_ event: String) {
     guard !stopped, !islandRequested else { return }
-    guard events.count < 16 else { end("收音状态传输中断，请重新开始。"); return }
+    guard events.count < 16 else { end(L10n.text("statusInterrupted")); return }
     events.append(event); drain()
   }
   private func drain(flush: Bool = false) {
@@ -165,11 +165,11 @@ final class SampleHandler: RPBroadcastSampleHandler {
     else if heartbeatDue { object["event"] = "heartbeat"; heartbeatDue = false }
     else if backlog.count >= 3200 || (flush && backlog.count > 0), let audio = backlog.take() { object["audio"] = audio.base64EncodedString() }
     else { return }
-    guard let data = try? JSONSerialization.data(withJSONObject: object) else { end("收音数据处理失败，请重新开始。"); return }
+    guard let data = try? JSONSerialization.data(withJSONObject: object) else { end(L10n.text("dataFailed")); return }
     pending = true
     connection.send(content: data + Data([10]), completion: .contentProcessed { [weak self, weak connection] error in
       guard let self, let connection, self.connection === connection, !self.stopped else { return }; self.pending = false
-      if let error { self.log.record("transport", "send_failed", error: error); self.end("音频传输中断：\(error.localizedDescription)") }
+      if let error { self.log.record("transport", "send_failed", error: error); self.end(L10n.text("transportInterrupted", error.localizedDescription)) }
       else { self.drain() }
     })
   }
