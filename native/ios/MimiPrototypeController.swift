@@ -77,7 +77,6 @@ final class MimiPrototypeController: UIViewController {
   private let requestBroadcast: (() -> Bool)?
   private let broadcastPicker = SystemBroadcastPicker()
   private var broadcastRequested = false
-  private var lastPickerRequest = Date.distantPast
   private var cloudBytes = 0
   private var sampleButton: UIButton!
   private var longSampleButton: UIButton!
@@ -115,7 +114,13 @@ final class MimiPrototypeController: UIViewController {
   private let status = UILabel(), transcript = UILabel(), translation = UILabel(), counts = UILabel(), languageStatus = UILabel()
   private let sourceButton = UIButton(type: .system), targetButton = UIButton(type: .system)
   private let languageRow = UIStackView()
+  private lazy var sourceWidth = sourceButton.widthAnchor.constraint(equalToConstant: 0)
   private var startButton: UIButton!
+  private let localButton = UIButton(type: .system)
+  private let primaryRow = UIStackView()
+  private var localPermission: SFSpeechRecognizerAuthorizationStatus {
+    engine == .apple ? SFSpeechRecognizer.authorizationStatus() : .notDetermined
+  }
   private var selection = LanguageSelection(source: "auto", target: "zh")
   private var pairState = PairReadiness.checking
   private var localSources: Set<String> = []
@@ -165,7 +170,13 @@ final class MimiPrototypeController: UIViewController {
     registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (controller: MimiPrototypeController, _: UITraitCollection) in
       controller.updateLanguageLayout()
     }
-    picture.onStatus = { [weak self] text in if self?.capture.connected == true { self?.setStatus(text) } }
+    picture.onStatus = { [weak self] text in
+      guard let self, self.capture.connected else { return }
+      switch self.lastCaptureState {
+      case .waitingForAudio, .silent, .paused: self.setStatus(self.lastCaptureState.message + "\n" + text)
+      default: self.setStatus(text)
+      }
+    }
     picture.onEvent = { [weak self] event, error in
       self?.log.record("pip", event, error: error)
       if event == "started" { self?.endCaptureHandoff() }; self?.updateControls()
@@ -282,6 +293,7 @@ final class MimiPrototypeController: UIViewController {
     phaseTitle.font = .systemFont(ofSize: 13, weight: .medium)
     phaseTitle.textColor = OsuTheme.muted
     phaseTitle.setContentCompressionResistancePriority(.required, for: .horizontal)
+    phaseTitle.accessibilityIdentifier = "home.phase"
     phaseTitle.accessibilityTraits.insert(.updatesFrequently)
     header.addArrangedSubview(phaseTitle)
     let settings = button("", #selector(openSettings)); settings.configurationUpdateHandler = nil; settings.configuration = .tinted(); settings.configuration?.cornerStyle = .capsule; settings.configuration?.image = UIImage(systemName: "slider.horizontal.3"); settings.tintColor = OsuTheme.accent; settings.accessibilityLabel = "设置"; settings.accessibilityIdentifier = "home.settings"
@@ -291,8 +303,39 @@ final class MimiPrototypeController: UIViewController {
     NSLayoutConstraint.activate([header.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12), header.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24), header.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24)])
 
     let footer = UIStackView(); footer.axis = .vertical; footer.spacing = 8; footer.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(footer)
-    startButton = button("开始听", #selector(primaryPressed)); var primary = UIButton.Configuration.filled(); primary.baseBackgroundColor = OsuTheme.accent; primary.baseForegroundColor = OsuTheme.onAccent; primary.cornerStyle = .fixed; primary.background.cornerRadius = 20; primary.titleTextAttributesTransformer = .init { attributes in var result = attributes; result.font = UIFontMetrics.default.scaledFont(for: .systemFont(ofSize: 18, weight: .semibold), maximumPointSize: 27); return result }; primary.contentInsets = .init(top: 18, leading: 24, bottom: 18, trailing: 24); primary.preferredSymbolConfigurationForImage = .init(pointSize: 20, weight: .medium); primary.title = "开始听"; primary.image = UIImage(systemName: "waveform"); primary.imagePadding = 10; startButton.configurationUpdateHandler = nil; startButton.configuration = primary; startButton.accessibilityIdentifier = "home.primary"; startButton.contentHorizontalAlignment = .center; footer.addArrangedSubview(startButton)
-    secondaryButton = button("取消", #selector(stopPressed)); secondaryButton.configuration = .plain(); secondaryButton.tintColor = .label; secondaryButton.accessibilityIdentifier = "home.secondary"; footer.addArrangedSubview(secondaryButton)
+    startButton = button("开始听", #selector(primaryPressed))
+    var primary = UIButton.Configuration.filled()
+    primary.baseBackgroundColor = OsuTheme.accent
+    primary.baseForegroundColor = OsuTheme.onAccent
+    primary.cornerStyle = .fixed
+    primary.background.cornerRadius = 20
+    primary.preferredSymbolConfigurationForImage = .init(pointSize: 20, weight: .medium)
+    primary.imagePadding = 10
+    startButton.configurationUpdateHandler = nil
+    startButton.configuration = primary
+    startButton.accessibilityIdentifier = "home.primary"
+    startButton.contentHorizontalAlignment = .center
+    primaryRow.addArrangedSubview(startButton)
+    var local = primary
+    local.title = "Apple 本地"
+    local.subtitle = "免密钥听其他 App"
+    local.titleAlignment = .center
+    local.contentInsets = .init(top: 10, leading: 4, bottom: 10, trailing: 4)
+    local.titleTextAttributesTransformer = Self.choiceTitle
+    local.subtitleTextAttributesTransformer = .init { attributes in
+      var result = attributes
+      result.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .systemFont(ofSize: 12), maximumPointSize: 15)
+      return result
+    }
+    localButton.configuration = local
+    localButton.accessibilityIdentifier = "home.local"
+    localButton.accessibilityHint = "切换到 Apple 本地，选择语言后再开始收音"
+    localButton.addTarget(self, action: #selector(chooseLocal), for: .touchUpInside)
+    primaryRow.insertArrangedSubview(localButton, at: 0)
+    primaryRow.spacing = 10
+    primaryRow.distribution = .fillEqually
+    footer.addArrangedSubview(primaryRow)
+    secondaryButton = button("取消", #selector(stopPressed)); secondaryButton.configuration = .plain(); secondaryButton.contentHorizontalAlignment = .center; secondaryButton.tintColor = .label; secondaryButton.accessibilityIdentifier = "home.secondary"; footer.addArrangedSubview(secondaryButton)
     serviceHint.numberOfLines = 0; serviceHint.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .systemFont(ofSize: 12), maximumPointSize: 17); serviceHint.textColor = OsuTheme.muted; serviceHint.textAlignment = .center; footer.addArrangedSubview(serviceHint)
     footer.isLayoutMarginsRelativeArrangement = true; footer.directionalLayoutMargins.top = 10
     footer.setContentCompressionResistancePriority(.required, for: .vertical)
@@ -303,7 +346,7 @@ final class MimiPrototypeController: UIViewController {
     stack.spacing = 14
     status.numberOfLines = 0; status.font = UIFontMetrics.default.scaledFont(for: .systemFont(ofSize: 14), maximumPointSize: 22)
     status.textColor = OsuTheme.muted
-    status.text = needsCredential ? "不用密钥也能试。点「播放示例」看离线字幕。" : "开始广播后，回到原来的 App 继续播放。"
+    status.text = idleMessage
     status.accessibilityIdentifier = "home.status"
     serviceHint.accessibilityIdentifier = "home.serviceHint"
     picture.preview.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapPreview)))
@@ -418,6 +461,17 @@ final class MimiPrototypeController: UIViewController {
     control.addTarget(self, action: action, for: .touchUpInside)
     return control
   }
+  private static let primaryTitleFont = UIConfigurationTextAttributesTransformer { attributes in
+    var result = attributes
+    result.font = UIFontMetrics.default.scaledFont(for: .systemFont(ofSize: 18, weight: .semibold), maximumPointSize: 27)
+    return result
+  }
+  private static let choiceTitle = UIConfigurationTextAttributesTransformer { attributes in
+    var result = attributes
+    result.font = UIFontMetrics.default.scaledFont(for: .systemFont(ofSize: 16, weight: .semibold), maximumPointSize: 18)
+    return result
+  }
+  @objc private func chooseLocal() { chooseEngine(.apple) }
   @objc private func engineChanged() {
     let index = engineSwitch.selectedSegmentIndex
     guard Self.engines.indices.contains(index) else { return }
@@ -457,14 +511,22 @@ final class MimiPrototypeController: UIViewController {
     let stacked = view.bounds.width < 76 + previewTitle.intrinsicContentSize.width + actionWidth
     previewHeading.axis = stacked ? .vertical : .horizontal
     previewHeading.alignment = stacked ? .leading : .center
-    let choiceWidth = (view.bounds.width - 48 - languageRow.spacing) / 2
-    let choiceFont = UIFontMetrics.default.scaledFont(for: .systemFont(ofSize: 17, weight: .semibold), maximumPointSize: 22)
-    let stackLanguages = [sourceButton, targetButton].contains { button in
+    // Let a long source borrow space from a short target before stacking.
+    let available = view.bounds.width - 48 - languageRow.spacing
+    let font = UIFontMetrics.default.scaledFont(for: .systemFont(ofSize: 17, weight: .semibold), maximumPointSize: 22)
+    func minimum(_ button: UIButton) -> CGFloat {
       let title = (button.configuration?.title ?? "") as NSString
-      return ceil(title.size(withAttributes: [.font: choiceFont]).width) + 60 > choiceWidth
+      return ceil(title.size(withAttributes: [.font: font]).width) + 60
     }
-    languageRow.axis = stackLanguages ? .vertical : .horizontal
-    languageRow.distribution = stackLanguages ? .fill : .fillEqually
+    let source = minimum(sourceButton), target = minimum(targetButton)
+    let stackedPair = source + target > available
+    if stackedPair { sourceWidth.isActive = false }
+    languageRow.axis = stackedPair ? .vertical : .horizontal
+    if !stackedPair {
+      let width = max(source, min(available / 2, available - target))
+      if sourceWidth.constant != width { sourceWidth.constant = width }
+      sourceWidth.isActive = true
+    }
   }
   @objc private func primaryPressed() {
     if finishing { return }
@@ -480,6 +542,10 @@ final class MimiPrototypeController: UIViewController {
     else if needsCredential { configureCloudKey() }
     else if engine == .apple && localSources.isEmpty { refreshLanguages() }
     else if engine == .apple && !localSources.contains(selection.source) { pickLanguage(sourceButton) }
+    else if engine == .apple && localPermission == .denied {
+      if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+    }
+    else if engine == .apple && localPermission == .restricted { refreshLanguages() }
     else if engine == .apple && pairState == .needsDownload { prepareLanguages() }
     else if engine == .apple && !pairState.canStart { pickLanguage(targetButton) }
     else { startPressed() }
@@ -489,11 +555,10 @@ final class MimiPrototypeController: UIViewController {
     guard broadcastRequested, running, !testingSample, !finishing, !capture.connected,
           capture.state(at: ProcessInfo.processInfo.systemUptime) == .needsBroadcast,
           presentedViewController == nil, UIApplication.shared.applicationState == .active else { return }
+    // Consume each explicit request once, including an immediate retry after dismissal.
     broadcastRequested = false
-    guard Date().timeIntervalSince(lastPickerRequest) > 1 else { return }
-    lastPickerRequest = Date()
     if requestBroadcast?() ?? broadcastPicker.present() { log.record("capture", "system_picker_requested") }
-    else { setStatus("系统广播面板暂时无法打开，请点「开始听」重试。"); log.record("capture", "system_picker_unavailable") }
+    else { setStatus("系统广播面板暂时无法打开，请重试。"); log.record("capture", "system_picker_unavailable") }
   }
   @objc private func openSettings() {
     guard presentedViewController == nil else { return }
@@ -587,15 +652,17 @@ final class MimiPrototypeController: UIViewController {
   @objc private func toggleOriginal() { originalSwitch.isOn.toggle(); originalVisibilityChanged() }
   private func dismissSettingsThen(_ work: @escaping () -> Void) { if let page = settingsPage, page.presentingViewController != nil { page.dismiss(animated: true, completion: work) } else { work() } }
   private var presenter: UIViewController { if let page = settingsPage, page.presentingViewController != nil { return page }; return self }
+  private var idleMessage: String {
+    if engine == .apple { return "选好声音语言。只想看原文时，字幕选「仅原文」。" }
+    return needsCredential ? "播放示例只演示字幕效果，不收音。" : "开始广播后，回到原来的 App 继续播放。"
+  }
   private func chooseEngine(_ value: SubtitleEngine) {
     guard !running && !startPending && !downloading else { return }
     stopExample()
     UISelectionFeedbackGenerator().selectionChanged()
     engine = value; UserDefaults.standard.set(value.rawValue, forKey: "mimi.engine")
     selection = value.savedLanguages
-    if value == .apple { setStatus("选好声音语言。只想看原文时，字幕选「仅原文」。") }
-    else if needsCredential { setStatus("先试试文字示例，无需密钥，也不会收音。") }
-    else { setStatus("开始广播后，回到原来的 App 继续播放。") }
+    setStatus(idleMessage)
     translator = nil; refreshLanguages()
   }
   @objc private func configureCloudKey() {
@@ -667,29 +734,32 @@ final class MimiPrototypeController: UIViewController {
       guard engine.isCloud, let key = try credentials.read(engine.credentialService) else { throw RealtimeFailure.invalidConfiguration }
       startPending = true; updateControls(); setStatus("正在连接 \(engine.displayName)…"); log.record("cloud", "connecting")
       let client = makeCloudClient(engine); cloud = client
+      // Providers can reuse item IDs after reconnecting. Keep the last
+      // rendered line until another arrives, with distinct IDs per client.
+      let stream = UUID().uuidString
+      func scoped(_ id: String) -> String { id.isEmpty ? "" : stream + ":" + id }
       client.onReady = { [weak self, weak client] in
         guard let self, let client, self.cloud === client, self.startPending, !self.finishing else { return }
         self.log.record("cloud", "ready")
         if self.testingSample { self.startSession() }
         else {
-          // Provider item IDs are only unique within a single connection.
-          if self.cloudRecoveryAttempts > 0 { self.picture.resetLyrics(original: "", translated: "等待翻译") }
           // The receiver and its queued audio already belong to this session.
           // Restarting it here would discard the first audio and invalidate callbacks.
           self.startPending = false; self.updateControls()
-          self.setStatus(self.cloudRecoveryAttempts > 0 ? "翻译连接已恢复，正在收音。" : self.capture.state(at: ProcessInfo.processInfo.systemUptime).message)
+          let state = self.capture.state(at: ProcessInfo.processInfo.systemUptime)
+          self.setStatus(self.cloudRecoveryAttempts > 0 && state == .receiving ? "翻译连接已恢复，正在收音。" : state.message)
         }
       }
       client.onSource = { [weak self, weak client] text, id, final in
         guard let self, let client, self.cloud === client, self.running else { return }
-        self.recognitionUpdates += 1; self.transcript.text = text; self.picture.updateOriginal(text, id: id, final: final)
+        self.recognitionUpdates += 1; self.transcript.text = text; self.picture.updateOriginal(text, id: scoped(id), final: final, stream: stream)
         if self.recognitionUpdates == 1 { self.log.record("cloud", "first_source") }
         if final { self.sourceFinals += 1; self.log.record("cloud", "source_final") }
       }
       client.onTranslation = { [weak self, weak client] text, id, final in
         guard let self, let client, self.cloud === client, self.running else { return }
         self.cloudRecoveryAttempts = 0
-        self.translationUpdates += 1; self.translation.text = text; self.picture.updateTranslation(text, id: id, final: final)
+        self.translationUpdates += 1; self.translation.text = text; self.picture.updateTranslation(text, id: scoped(id), final: final, stream: stream)
         if self.translationUpdates == 1 { self.log.record("cloud", "first_translation") }
         if final { self.translationFinals += 1; self.log.record("cloud", "translation_final") }
       }
@@ -733,7 +803,8 @@ final class MimiPrototypeController: UIViewController {
     let busy = running || startPending || downloading
     cloudTestSection.isHidden = engine != .alibaba
     localRefreshButton.isHidden = engine != .apple; localRefreshButton.isEnabled = !busy
-    originalSwitch.isEnabled = engine.isCloud || !selection.target.isEmpty
+    let originalOnly = engine == .apple && selection.target.isEmpty
+    originalSwitch.isEnabled = !originalOnly
     originalHint.text = originalSwitch.isEnabled ? "在译文下方显示原文。" : "当前只显示原文，选择字幕语言后可使用此选项。"
     sampleButton.isEnabled = !busy && engine == .alibaba && ["auto", "ja"].contains(selection.source) && AlibabaProtocol.valid(source: selection.source, target: selection.target)
     sampleButton.configuration?.title = selection.source == "auto" ? "测试自动识别" : "测试日语同传"
@@ -747,6 +818,7 @@ final class MimiPrototypeController: UIViewController {
     previewTitle.text = previewing ? example.languageLabel : (busy ? "实时字幕" : (hasSession ? "字幕预览" : example.languageLabel))
     transport.isHidden = !previewing
     status.isHidden = previewing
+    primaryRow.isHidden = previewing
     startButton.isHidden = previewing
     picture.preview.accessibilityHint = !hasSession && !busy ? "轻点播放离线示例" : nil
     engineDetail.text = engine.isCloud ? (engine == .alibaba ? "云端 · 北京" : "云端 · 自动识别") : "仅在本机处理"
@@ -757,6 +829,7 @@ final class MimiPrototypeController: UIViewController {
     sourceButton.isEnabled = !busy && !automaticOnly; targetButton.isEnabled = !busy
     sourceButton.configuration?.image = automaticOnly ? nil : UIImage(systemName: "chevron.down")
     let waiting = running && !testingSample && !capture.connected && !finishing
+    languageRow.isHidden = waiting
     let preparing = waiting && capture.state(at: ProcessInfo.processInfo.systemUptime) != .needsBroadcast
     // Only query metadata while configuring a service. Read the key at connection time.
     let hasKey = engine.isCloud ? (try? credentials.isPresent(engine.credentialService)) : false
@@ -767,42 +840,73 @@ final class MimiPrototypeController: UIViewController {
     if finishing { primaryTitle = "结束中…" }
     else if downloading { primaryTitle = "准备语言包…" }
     else if preparing { primaryTitle = "准备收音…" }
-    else if running && !waiting { primaryTitle = "停止" }
+    else if waiting { primaryTitle = "重新打开广播面板" }
+    else if running { primaryTitle = "停止" }
     else if startPending { primaryTitle = "取消连接" }
     else if missingKey { primaryTitle = engine.addKeyTitle }
     else if engine == .apple && !waiting && pairState == .checking { primaryTitle = "检查本地语言…" }
     else if engine == .apple && !waiting && localSources.isEmpty { primaryTitle = "重新检查本地语言" }
     else if engine == .apple && !waiting && !localSources.contains(selection.source) { primaryTitle = "选择可用的声音语言" }
+    else if !waiting && localPermission == .denied { primaryTitle = "去设置开启语音识别" }
+    else if !waiting && localPermission == .restricted { primaryTitle = "重新检查语音识别权限" }
     else if needsDownload { primaryTitle = "准备本地语言包" }
     else if engine == .apple && !waiting && !pairState.canStart { primaryTitle = "选择可用的字幕语言" }
     else { primaryTitle = "开始听" }
-    // A new user can try captions without ever opening a credential sheet.
-    let promoteDemo = missingKey && !hasSession && !busy && !previewing
-    startButton.configuration?.baseBackgroundColor = running && !waiting ? OsuTheme.stop : (promoteDemo ? OsuTheme.soft : OsuTheme.accent)
-    startButton.configuration?.baseForegroundColor = running && !waiting ? .white : (promoteDemo ? OsuTheme.accent : OsuTheme.onAccent)
+    let offerLocal = missingKey && !busy && !previewing
+    localButton.isHidden = !offerLocal
+    startButton.configuration?.titleTextAttributesTransformer = offerLocal ? Self.choiceTitle : Self.primaryTitleFont
+    startButton.configuration?.contentInsets = offerLocal ? .init(top: 14, leading: 4, bottom: 14, trailing: 4) : .init(top: 18, leading: 24, bottom: 18, trailing: 24)
+    startButton.configuration?.baseBackgroundColor = running && !waiting ? OsuTheme.stop : (offerLocal ? OsuTheme.soft : OsuTheme.accent)
+    startButton.configuration?.baseForegroundColor = running && !waiting ? .white : (offerLocal ? OsuTheme.accent : OsuTheme.onAccent)
     startButton.configuration?.title = primaryTitle
     startButton.configuration?.showsActivityIndicator = finishing || downloading || preparing || startPending
-    let accessory = engine == .apple && !localSources.contains(selection.source) ? "globe" : "waveform"
-    startButton.configuration?.image = UIImage(systemName: running && !waiting || startPending ? "stop.fill" : (missingKey ? "key" : accessory))
+    let accessory = localPermission == .denied && !busy && localSources.contains(selection.source) ? "gearshape" :
+      (engine == .apple && !localSources.contains(selection.source) ? "globe" : "waveform")
+    startButton.configuration?.image = offerLocal ? nil : UIImage(systemName: running && !waiting || startPending ? "stop.fill" : accessory)
     secondaryButton.isHidden = !waiting && !finishing
     secondaryButton.configuration?.title = finishing ? "立即结束" : "取消"
-    phaseTitle.text = finishing ? "正在收尾" : (waiting ? "等待广播" : (running ? "正在听" : (previewing ? "离线示例" : "未收音")))
-    originalSwitch.isOn = picture.showsOriginal
-    originalButton.isEnabled = originalSwitch.isEnabled
-    originalButton.configuration?.title = "显示原文"
-    originalButton.configuration?.image = UIImage(systemName: picture.showsOriginal ? "checkmark.circle.fill" : "circle")
-    originalButton.accessibilityLabel = "显示原文"; originalButton.accessibilityValue = picture.showsOriginal ? "已开启" : "已关闭"
+    if finishing { phaseTitle.text = "正在收尾" }
+    else if waiting { phaseTitle.text = "等待广播" }
+    else if testingSample { phaseTitle.text = "测试中" }
+    else if running {
+      switch lastCaptureState {
+      case .waitingForAudio: phaseTitle.text = "等待声音"
+      case .silent: phaseTitle.text = "收到静音"
+      case .paused: phaseTitle.text = "广播暂停"
+      default: phaseTitle.text = "正在听"
+      }
+    } else { phaseTitle.text = previewing ? "离线示例" : "未收音" }
+    // The transcription-only mode must not overwrite the bilingual preference.
+    originalSwitch.isOn = originalOnly || picture.showsOriginal
+    originalButton.isEnabled = !originalOnly
+    originalButton.configuration?.title = originalOnly ? "仅原文" : "显示原文"
+    originalButton.configuration?.image = UIImage(systemName: originalSwitch.isOn ? "checkmark.circle.fill" : "circle")
+    originalButton.accessibilityLabel = originalOnly ? "仅原文" : "显示原文"
+    originalButton.accessibilityValue = originalSwitch.isOn ? "已开启" : "已关闭"
     sourceButton.configuration?.title = selection.source == "auto" ? "自动识别" : LanguageSelection.display(selection.source)
     sourceButton.configuration?.subtitle = "声音"
     targetButton.configuration?.title = LanguageSelection.subtitleTitle(selection.target)
     targetButton.configuration?.subtitle = "字幕"
     pipButton.isHidden = !running || testingSample || finishing || !mediaActive || picture.active
     if previewing { serviceHint.text = "轻点暂停或继续，左右滑动换句\n离线示例 · 不收音，不上传，不计费" }
+    else if finishing { serviceHint.text = "收音已停止，正在等待最后一句" }
+    else if waiting {
+      let privacy = engine.isCloud ? "音频将上传至 \(engine.recipient) · 按用量计费" : "音频留在设备上"
+      serviceHint.text = "请选择 Osu Audio 并点「开始广播」\n" + privacy
+    }
+    else if capture.connected {
+      let privacy = engine.isCloud ? "音频上传至 \(engine.recipient) · 按用量计费" : "音频留在设备上"
+      serviceHint.text = privacy + "\n关闭小窗不会停止收音，请点「停止」"
+    }
     else if engine.isCloud {
-      serviceHint.text = "音频上传至 \(engine.recipient) · 按用量计费" + (pairState.canStart ? "" : "\n请将声音设为自动识别，或选择不同的字幕语言。")
+      let local = offerLocal ? "Apple 本地不上传\n" : ""
+      serviceHint.text = local + "云端收音后上传至 \(engine.recipient) · 按用量计费" + (pairState.canStart ? "" : "\n请将声音设为自动识别，或选择不同的字幕语言。")
     }
     else if pairState == .checking { serviceHint.text = "Apple 本地 · 正在检查语言资源" }
+    else if localSources.isEmpty { serviceHint.text = "本机暂无可用的识别语言。可先播放离线示例，稍后重试。" }
     else if !localSources.contains(selection.source) { serviceHint.text = "本机暂不支持所选声音语言，不会上传音频" }
+    else if localPermission == .denied { serviceHint.text = "语音识别未获允许，尚未收音" }
+    else if localPermission == .restricted { serviceHint.text = "系统限制了语音识别。解除限制后可重试，或先播放示例。" }
     else { serviceHint.text = pairState.canStart ? "Apple 本地 · 音频留在设备上" : pairState.message }
     if engine.isCloud {
       keyButton.configuration?.title = engine.credentialTitle
@@ -821,6 +925,15 @@ final class MimiPrototypeController: UIViewController {
     UserDefaults.standard.set(selection.source, forKey: prefix + "source"); UserDefaults.standard.set(selection.target, forKey: prefix + "target")
     if engine == .apple && !value.target.isEmpty && selection.target.isEmpty { setStatus("声音和字幕语言相同，已切为只显示原文。") }
     refreshLanguages()
+    revealLanguagePair()
+  }
+  private func revealLanguagePair() {
+    // A longer language name can turn the pair into two rows on a small screen.
+    view.layoutIfNeeded()
+    if let scroll = languageRow.superview?.superview as? UIScrollView {
+      let rect = languageRow.convert(languageRow.bounds, to: scroll)
+      scroll.scrollRectToVisible(rect.insetBy(dx: 0, dy: -6), animated: true)
+    }
   }
   @objc private func pickLanguage(_ sender: UIButton) {
     guard !running, !startPending, !downloading, presentedViewController == nil else { return }
@@ -856,6 +969,7 @@ final class MimiPrototypeController: UIViewController {
       let available = localSources.contains(locale.identifier)
       return (locale.identifier, LanguageSelection.display(locale.identifier) + (available ? "" : " · 本地不可用"), available)
     }
+    sourceChoices.sort { $0.enabled && !$1.enabled }
     targetChoices = [("", "仅显示原文", true)]
     if captured.target.isEmpty { pairState = .transcriptionOnly }
     updateControls()
@@ -917,7 +1031,7 @@ final class MimiPrototypeController: UIViewController {
       DispatchQueue.main.async {
         guard let self, self.startPending, self.generation == epoch else { return }
         self.log.record("permission", "speech", metrics: ["permission": Double(permission.rawValue)])
-        guard permission == .authorized else { self.startPending = false; self.updateControls(); self.setStatus("请在系统设置中允许语音识别；音频仅在设备处理。"); self.log.record("session", "permission_denied"); return }
+        guard permission == .authorized else { self.startPending = false; self.updateControls(); self.setStatus(self.idleMessage); self.log.record("session", "permission_denied"); return }
         self.startSession()
       }
     }
@@ -984,15 +1098,16 @@ final class MimiPrototypeController: UIViewController {
   }
   private func beginCaptureHandoff() {
     guard captureHandoffTask == .invalid else { return }
+    let epoch = generation
     captureHandoffTask = backgroundTasks.begin("Connect Osu Audio") { [weak self] in
-      guard let self else { return }
+      guard let self, self.generation == epoch, self.captureHandoffTask != .invalid, !self.finishing else { return }
       self.endCaptureHandoff()
       guard self.running, !self.testingSample else { return }
       self.log.record("capture", "handoff_expired")
       if self.capture.connected {
         self.stopSession(reason: "picture_handoff_expired"); self.setStatus("字幕小窗未能开启，收音已停止。请回到 Osu 重新开始。")
       } else {
-        self.receiver.stop(); self.capture.start(); self.updateCaptureStatus()
+        self.stopSession(reason: "broadcast_wait_expired"); self.setStatus("等待广播已超时，未开始收音。请点「开始听」重试。")
       }
     }
   }
@@ -1094,7 +1209,9 @@ final class MimiPrototypeController: UIViewController {
         guard let self, self.running, self.generation == epoch, !Task.isCancelled else { return }
         self.translationBusy = false; self.translator = nil
         self.log.record("translation", "failed", error: error)
-        self.picture.resetLyrics(original: stream.latest?.source ?? segment.source, translated: "", translationEnabled: false)
+        let latest = stream.latest ?? segment
+        self.picture.resetLyrics(original: "", translated: "", translationEnabled: false)
+        self.picture.updateOriginal(latest.source, id: String(latest.id), final: latest.final)
         self.setStatus("本地翻译暂不可用，已继续显示原文。请停止后重新检查语言包。")
       }
     }
@@ -1183,16 +1300,21 @@ final class MimiPrototypeController: UIViewController {
       let completedSample = sample && reason == "sample_complete"
       if sample { self.log.record("cloud", completedSample ? (sampleOK ? "synthetic_sample_passed" : "synthetic_sample_incomplete") : "synthetic_sample_stopped", metrics: self.metrics) }
       self.stopSession(reason: reason)
-      self.setStatus(completedSample ? (sampleOK ? "测试完成，已收到完整原文和译文。" : "测试结束，末句未完整返回，可重试。") : (confirmed ? (reason == "broadcast_ended" ? "广播已停止，最后的字幕留在这里。" : (self.recognitionUpdates > 0 ? "已结束，最后的字幕留在这里。" : "已结束，收音已停止。")) : "已停止，部分末句可能未返回。"))
+      if completedSample { self.setStatus(sampleOK ? "测试完成，已收到完整原文和译文。" : "测试结束，末句未完整返回，可重试。") }
+      else if !confirmed { self.setStatus("已停止，部分末句可能未返回。") }
+      else if self.picture.hasVisibleCaption {
+        self.setStatus(reason == "broadcast_ended" ? "广播已停止，最后的字幕留在这里。" : "已结束，最后的字幕留在这里。")
+      } else { self.setStatus("已结束，收音已停止。") }
     }
   }
   private func stopSession(reason: String) {
     // Save idle state and close the socket before giving up background execution.
     defer { endFinishBackgroundTask() }
+    let cancelledWait = running && !capture.connected && !testingSample && reason == "user_stopped"
     let wasPending = startPending
     cloudRetryWork?.cancel(); cloudRetryWork = nil; cloudRecoveryAttempts = 0
     endCaptureHandoff()
-    broadcastRequested = false; lastPickerRequest = .distantPast
+    broadcastRequested = false
     audioDelivery?.cancel(); audioDelivery = nil; capture.stop()
     testingSample = false; finishing = false; sampleTest.cancel(); sampleTimer?.invalidate(); sampleTimer = nil; sampleData.removeAll()
     generation += 1; startPending = false; cloud?.stop(); cloud = nil
@@ -1202,13 +1324,12 @@ final class MimiPrototypeController: UIViewController {
     translationWork?.cancel(); translationWork = nil; translationBusy = false; appleStream = nil
     if #available(iOS 26.0, *) { translator?.cancel() }; translator = nil
     picture.stop()
-    if receivedFrames == 0 && recognitionUpdates == 0 && translationUpdates == 0 {
-      picture.resetLyrics(original: "播放一段你想听懂的内容", translated: "字幕会出现在这里")
-    }
+    picture.finishPreview()
     if mediaActive { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation); mediaActive = false }
     log.record("session", reason, metrics: metrics); writeSnapshot(); updateControls(); updateCounts()
-    setStatus("已停止。准备好了就再开始。")
+    setStatus(cancelledWait ? "已取消，未开始收音。" : "已停止。准备好了就再开始。")
     refreshLanguages()
+    if cancelledWait { revealLanguagePair() }
   }
   private func endFinishBackgroundTask() {
     guard finishBackgroundTask != .invalid else { return }

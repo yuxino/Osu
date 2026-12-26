@@ -31,7 +31,14 @@ struct LanguageSelection: Equatable {
     return language.minimalIdentifier
   }
   static func display(_ identifier: String) -> String {
-    Locale(identifier: "zh-Hans").localizedString(forIdentifier: identifier) ?? identifier
+    let locale = Locale(identifier: "zh-Hans")
+    if let name = locale.localizedString(forIdentifier: identifier) { return name }
+    // Foundation can name the base locale even when it lacks this Speech variant.
+    if identifier.hasSuffix("-translit"),
+       let base = locale.localizedString(forIdentifier: String(identifier.dropLast("-translit".count))) {
+      return "\(base) · \(identifier)"
+    }
+    return identifier
   }
 }
 

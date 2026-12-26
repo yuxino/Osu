@@ -45,8 +45,22 @@ final class SubtitlePicture: NSObject, AVPictureInPictureSampleBufferPlaybackDel
     sourceTrack = LyricTrack(); translationTrack = LyricTrack(); self.translationEnabled = translationEnabled
     self.original = original; self.translated = translated
   }
-  func updateOriginal(_ text: String, id: String, final: Bool) {
-    let advances = sourceTrack.update(text, id: id, final: final)
+  // Placeholders are not caption lines. Never infer a visible result from
+  // packet counts or from a recognition callback awaiting translation.
+  var hasVisibleCaption: Bool {
+    translationEnabled ? translationTrack.current != nil : sourceTrack.current != nil
+  }
+  func finishPreview() {
+    if translationEnabled, translationTrack.current == nil, showsOriginal, sourceTrack.current != nil {
+      translationEnabled = false
+      translated = ""
+    }
+    if !hasVisibleCaption {
+      resetLyrics(original: "播放一段你想听懂的内容", translated: "字幕会出现在这里")
+    }
+  }
+  func updateOriginal(_ text: String, id: String, final: Bool, stream: String? = nil) {
+    let advances = sourceTrack.update(text, id: id, final: final, stream: stream)
     original = sourceTrack.current?.text ?? original
     if translationEnabled && translationTrack.restoreSourceOrder(sourceTrack) {
       translated = translationTrack.current?.text ?? translated
@@ -54,8 +68,8 @@ final class SubtitlePicture: NSObject, AVPictureInPictureSampleBufferPlaybackDel
     }
     if advances && !translationEnabled { animateNextLine() }
   }
-  func updateTranslation(_ text: String, id: String, final: Bool) {
-    let advances = translationTrack.updateTranslation(text, id: id, final: final, sources: sourceTrack)
+  func updateTranslation(_ text: String, id: String, final: Bool, stream: String? = nil) {
+    let advances = translationTrack.updateTranslation(text, id: id, final: final, sources: sourceTrack, stream: stream)
     translated = translationTrack.current?.text ?? translated
     if advances && translationEnabled { animateNextLine() }
   }
@@ -218,7 +232,7 @@ final class SubtitlePicture: NSObject, AVPictureInPictureSampleBufferPlaybackDel
     // The window was taken over (another app's video PiP) or dismissed. Keep
     // the media primed and re-acquire automatically; the render timer keeps
     // frames flowing so restored content is immediate.
-    onStatus?("字幕小窗被其他视频小窗接管，收音继续；对方关闭后自动恢复。")
+    onStatus?("字幕小窗已关闭，收音仍在继续。小窗可能自动恢复。")
     preview.setNeedsDisplay(); attemptStart()
   }
   func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) { completionHandler(false) }

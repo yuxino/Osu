@@ -38,6 +38,7 @@ final class CloudCredentialController: UIViewController, UITextFieldDelegate {
   private let feedback = UILabel()
   private let saveButton = UIButton(type: .system)
   private let scroll = UIScrollView()
+  private var lastViewportSize = CGSize.zero
   private let confirmation = UIStackView()
   private let removalFeedback = UILabel()
   private let removeButton = UIButton(type: .system)
@@ -160,15 +161,32 @@ final class CloudCredentialController: UIViewController, UITextFieldDelegate {
     view.layoutIfNeeded()
     scroll.scrollRectToVisible(item.convert(item.bounds, to: scroll).insetBy(dx: 0, dy: -12), animated: true)
   }
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    guard scroll.bounds.size != lastViewportSize else { return }
+    lastViewportSize = scroll.bounds.size
+    if field.isFirstResponder { revealInput() }
+  }
+  private func revealInput() {
+    let input = field.convert(field.bounds, to: scroll)
+    let message = feedback.convert(feedback.bounds, to: scroll)
+    let region = feedback.isHidden ? input : input.union(message)
+    scroll.scrollRectToVisible(region.insetBy(dx: 0, dy: -4), animated: false)
+  }
   func textFieldDidBeginEditing(_ textField: UITextField) {
-    DispatchQueue.main.async { [weak self] in guard let self else { return }; self.reveal(self.field) }
+    revealInput()
   }
   @objc private func edited() {
     let value = field.text ?? "", valid = CloudCredentialStore.isValid(value)
     saveButton.isEnabled = valid
-    feedback.text = "请粘贴完整的 API Key，不要包含空格或换行。"
+    let wasHidden = feedback.isHidden
+    feedback.text = "请检查密钥长度和空格"
     feedback.textColor = OsuTheme.muted; feedback.isHidden = value.isEmpty || valid
     navigationController?.isModalInPresentation = !value.isEmpty
+    if field.isFirstResponder && wasHidden != feedback.isHidden {
+      view.layoutIfNeeded()
+      revealInput()
+    }
   }
   @objc private func save() {
     let value = (field.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -199,5 +217,12 @@ final class CloudCredentialController: UIViewController, UITextFieldDelegate {
       UIAccessibility.post(notification: .announcement, argument: removalFeedback.text)
     }
   }
-  func textFieldShouldReturn(_ textField: UITextField) -> Bool { if saveButton.isEnabled { save() }; return false }
+  func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+    if saveButton.isEnabled { save() }
+    else {
+      textField.resignFirstResponder()
+      if !feedback.isHidden { reveal(feedback); UIAccessibility.post(notification: .announcement, argument: feedback.text) }
+    }
+    return false
+  }
 }

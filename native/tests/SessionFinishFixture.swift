@@ -7,6 +7,7 @@ import Network
 @MainActor final class SessionFinishFixture {
   private let picture = SubtitlePicture()
   private let tasks = FixtureBackgroundTasks()
+  private weak var client: RealtimeClient?
   private var sockets: [FixtureRealtimeSocket] = []
   private var pickerRequests = 0
   private var connection: NWConnection?
@@ -22,7 +23,9 @@ import Network
     UserDefaults.standard.set("zh", forKey: "mimi.alibaba.target")
     return MimiPrototypeController(makeCloudClient: { [self] in
       let socket = FixtureRealtimeSocket(); socket.acknowledgeFinish = false; sockets.append(socket)
-      return RealtimeClient(factory: { _ in socket })
+      let provider = RealtimeClient(factory: { _ in socket })
+      client = provider
+      return provider
     }, readCloudCredential: { "fixture-only" }, requestBroadcast: { [self] in pickerRequests += 1; return true }, picture: picture, backgroundTasks: tasks.provider)
   }
 
@@ -99,6 +102,9 @@ import Network
         try stopSession(controller); try await wait { self.sockets.last!.sentFinish == 1 }
         sockets.last!.confirmFinish(); try await stopped(controller)
         results.append("cancel_restart_ignores_old_expiration")
+        try await verifyQuietReconnect(controller)
+        try await verifySessionUX(controller)
+        try await verifyUnnumberedReconnect(controller)
         completion(true, results.joined(separator: ","))
       } catch { connection?.cancel(); completion(false, (error as NSError).domain) }
     }
@@ -138,7 +144,7 @@ import Network
     }
   }
 
-  private func start(_ controller: MimiPrototypeController) async throws {
+  private func start(_ controller: MimiPrototypeController, eventOnly: Bool = false) async throws {
     try await wait { UIApplication.shared.applicationState == .active && self.button("开始听", in: controller.view) != nil }
     let count = sockets.count
     let requests = pickerRequests
@@ -154,22 +160,26 @@ import Network
         if ended || error != nil { self.captureClosed = true }
       }
     }
-    let packet = try JSONSerialization.data(withJSONObject: ["key": MimiWire.key, "event": "started", "audio": Data([0, 1, 2, 3]).base64EncodedString()]) + Data([10])
+    var fields = ["key": MimiWire.key, "event": "started"]
+    if !eventOnly { fields["audio"] = Data([0, 1, 2, 3]).base64EncodedString() }
+    let packet = try JSONSerialization.data(withJSONObject: fields) + Data([10])
     try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
       stream.send(content: packet, completion: .contentProcessed { error in
         if let error { continuation.resume(throwing: error) } else { continuation.resume() }
       })
     }
-    try await wait { self.sockets.count == count + 1 && self.sockets.last!.sentAudio == 1 && controller.presentedViewController == nil && self.snapshot()["running"] as? Bool == true }
+    try await wait { self.sockets.count == count + 1 && self.sockets.last!.sentAudio == (eventOnly ? 0 : 1) && controller.presentedViewController == nil && self.snapshot()["running"] as? Bool == true }
   }
   private func stopSession(_ controller: MimiPrototypeController) throws {
     try press("停止", in: controller.view)
     let state = snapshot()
     guard tasks.hasFinish, state["captureState"] as? String == "finishing", state["running"] as? Bool == false, state["pip"] as? Bool == false, !sockets.last!.closed else { throw failure("stop_not_bounded_or_snapshot_still_capturing state=\(state) hasFinish=\(tasks.hasFinish) closed=\(sockets.last?.closed ?? true) count=\(sockets.count)") }
   }
-  private func sendAudio(_ audio: Data) async throws {
+  private func sendAudio(_ audio: Data?, event: String = "heartbeat") async throws {
     guard let connection else { throw failure("missing_capture_connection") }
-    let packet = try JSONSerialization.data(withJSONObject: ["key": MimiWire.key, "event": "heartbeat", "audio": audio.base64EncodedString()]) + Data([10])
+    var fields = ["key": MimiWire.key, "event": event]
+    fields["audio"] = audio?.base64EncodedString()
+    let packet = try JSONSerialization.data(withJSONObject: fields) + Data([10])
     try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
       connection.send(content: packet, completion: .contentProcessed { error in
         if let error { continuation.resume(throwing: error) } else { continuation.resume() }
@@ -186,10 +196,10 @@ import Network
     return state["running"] as? Bool == false && state["pip"] as? Bool == false && state["captureState"] as? String == "stopped" && sockets.last?.closed == true && button("开始听", in: controller.view) != nil
   }
   private func snapshot() -> [String: Any] { FixtureBackgroundTasks.snapshot() }
-  private func wait(timeout: Double = 3, until condition: () -> Bool) async throws {
+  private func wait(timeout: Double = 3, line: Int = #line, until condition: () -> Bool) async throws {
     let deadline = Date().addingTimeInterval(timeout)
     while !condition(), Date() < deadline { try await Task.sleep(nanoseconds: 50_000_000) }
-    guard condition() else { throw failure("state_transition_timeout") }
+    guard condition() else { throw failure("state_transition_timeout_line_\(line)") }
   }
   private func button(_ title: String, in view: UIView) -> UIButton? {
     if let button = view as? UIButton, button.configuration?.title == title, button.isEnabled { return button }
@@ -233,5 +243,180 @@ import Network
     let file = DiagnosticStore.shared.directory.deletingLastPathComponent().appendingPathComponent("probe-status.json")
     guard let data = try? Data(contentsOf: file), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
     return object
+  }
+}
+
+private extension FixtureBackgroundTasks {
+  var handoff: (id: UIBackgroundTaskIdentifier, expire: BackgroundTaskProvider.ExpirationHandler)? {
+    guard let entry = active.first(where: { $0.value.name == "Connect Osu Audio" }) else { return nil }
+    return (entry.key, entry.value.expiration)
+  }
+}
+
+private extension SessionFinishFixture {
+  func verifyQuietReconnect(_ controller: MimiPrototypeController) async throws {
+    var issues: [String] = []
+    for paused in [false,true] {
+      try await start(controller)
+      try await wait { self.picture.translated == "你好" }
+      let count = sockets.count
+      sockets.last!.close()
+      // A paused capture should stay paused when the new client connects.
+      if paused { try await sendAudio(nil, event: "paused") }
+      try await wait(timeout: 5) { self.sockets.count == count + 1 }
+      let new = sockets.last!
+      new.streamingLyrics = true
+      new.acknowledgeFinish = true
+      // Let the fake session.updated reach onReady, even when paused and
+      // there is no new packet to wait for.
+      try await Task.sleep(nanoseconds: 200_000_000)
+      if !paused { try await sendAudio(Data(repeating: 0, count: 3200)) }
+      let state: CaptureReadiness.State = paused ? .paused : .silent
+      try await wait(timeout: 6) { self.snapshot()["captureState"] as? String == state.rawValue }
+      if !labels(in: controller.view).contains(where: { $0.contains(state.message) }) {
+        issues.append("wrong_status_" + state.rawValue)
+      }
+      try press("停止", in: controller.view)
+      try await stopped(controller)
+      if picture.translated != "你好" || picture.preview.accessibilityValue?.contains("你好") != true ||
+         picture.preview.accessibilityValue?.contains("等待") == true {
+        issues.append("lost_caption_" + state.rawValue)
+      }
+      if new.sentFinish != 1 || new.sentAudio != (paused ? 0 : 1) { issues.append("unexpected_\(state.rawValue)_finish_\(new.sentFinish)_audio_\(new.sentAudio)") }
+    }
+    try await start(controller, eventOnly: true)
+    sockets.last!.acknowledgeFinish = true
+    try await Task.sleep(nanoseconds: 200_000_000)
+    // The broadcast extension ends the stream with EOF, not a JSON event.
+    connection?.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .idempotent)
+    try await stopped(controller)
+    guard sockets.last?.sentFinish == 1 else { throw failure("eof_did_not_finish") }
+    if labels(in: controller.view).contains(where: { $0.contains("最后的字幕留在这里") }) ||
+        picture.preview.accessibilityValue?.contains("等待") == true {
+      issues.append("empty_broadcast_claimed_caption")
+    }
+    guard issues.isEmpty else { throw failure(issues.joined(separator: ",")) }
+    results.append("reconnect_silent_paused_preserves_caption_broadcast_end_without_tail")
+  }
+
+  private func verifyUnnumberedReconnect(_ controller: MimiPrototypeController) async throws {
+    let previous = picture.showsOriginal
+    defer { picture.showsOriginal = previous }
+    picture.showsOriginal = true
+    var problems: [String] = []
+    for mode in ["source", "translation", "mixed", "both"] {
+      try await start(controller, eventOnly: true)
+      guard let old = client else { throw failure("no_initial_client") }
+      let oldSource = old.onSource, oldTranslation = old.onTranslation
+      let first = sockets.last!
+      try await wait { first.setupAcknowledged }
+      first.sendUnnumbered(source: "A", translation: "甲")
+      try await wait { self.picture.preview.accessibilityValue == "A\n甲" }
+      let count = sockets.count
+      first.close()
+      try await wait(timeout: 5) { self.sockets.count == count + 1 }
+      let next = sockets.last!
+      try await wait { next.setupAcknowledged }
+      next.acknowledgeFinish = true
+      if picture.preview.accessibilityValue != "A\n甲" { problems.append("lost_on_reconnect") }
+      if mode == "mixed" { next.sendNumberedSource("C") }
+      if mode == "source" || mode == "both" {
+        next.sendUnnumbered(source: "B")
+        try await wait { self.picture.original == "B" }
+        if picture.preview.accessibilityValue != "甲" { problems.append("wrong_source_" + mode) }
+      }
+      if mode != "source" {
+        next.sendUnnumbered(translation: "乙")
+        try await wait { self.picture.translated == "乙" }
+      }
+      if mode == "both" {
+        if picture.preview.accessibilityValue != "B\n乙" { problems.append("pair_missing") }
+        next.sendUnnumbered(source: "D", translation: "丁")
+        try await wait { self.picture.preview.accessibilityValue == "D\n丁" }
+      }
+      withExtendedLifetime(old) {
+        oldSource?("旧原文", "", true)
+        oldTranslation?("旧译文", "", true)
+      }
+      try press("停止", in: controller.view)
+      try await stopped(controller)
+      let expected = mode == "source" ? "甲" : (mode == "both" ? "D\n丁" : "乙")
+      if picture.preview.accessibilityValue != expected { problems.append("wrong_stop_" + mode) }
+    }
+    guard problems.isEmpty else { throw failure(problems.joined(separator: ",")) }
+    results.append("unnumbered_pairs_bound_to_connection")
+  }
+
+  func verifySessionUX(_ controller: MimiPrototypeController) async throws {
+    func visible(_ id: String, in view: UIView) -> UIView? {
+      guard !view.isHidden, view.alpha > 0 else { return nil }
+      if view.accessibilityIdentifier == id { return view }
+      for child in view.subviews {
+        if let match = visible(id, in: child) { return match }
+      }
+      return nil
+    }
+    func tap(_ id: String) throws {
+      guard let b = visible(id, in: controller.view) as? UIButton, b.isEnabled else { throw failure("unavailable_\(id)") }
+      b.sendActions(for: .touchUpInside)
+    }
+    var issues: [String] = []
+    for silent in [false, true] {
+      try await start(controller, eventOnly: true)
+      guard let socket = sockets.last, socket.sentAudio == 0 else { throw failure("unexpected_initial_pcm") }
+      // With streamingLyrics, only every tenth packet produces a caption.
+      // Acknowledge without confirmFinish(), which injects a nonempty last line.
+      socket.streamingLyrics = true
+      socket.acknowledgeFinish = true
+      if silent {
+        try await sendAudio(Data(repeating: 0, count: 3200))
+        try await wait { self.snapshot()["captureState"] as? String == "silent" }
+      }
+      let expected: CaptureReadiness.State = silent ? .silent : .waitingForAudio
+      try await wait { self.snapshot()["captureState"] as? String == expected.rawValue }
+      let phase = visible("home.phase", in: controller.view) as? UILabel
+      let hint = visible("home.serviceHint", in: controller.view) as? UILabel
+      guard phase?.text == (silent ? "收到静音" : "等待声音"),
+            hint?.text?.contains("关闭小窗不会停止收音") == true,
+            hint?.text?.contains("按用量计费") == true else { throw failure("capture_feedback_missing") }
+      picture.onStatus?("字幕小窗已开启")
+      let status = (visible("home.status", in: controller.view) as? UILabel)?.text ?? ""
+      if !status.contains(expected.message) { issues.append("pip_overwrote_\(expected.rawValue)") }
+      try tap("home.primary")
+      try await stopped(controller)
+      guard let metrics = snapshot()["metrics"] as? [String: NSNumber],
+            metrics["audioFrames"]?.intValue == (silent ? 1 : 0),
+            metrics["recognitionUpdates"]?.intValue == 0,
+            metrics["translationUpdates"]?.intValue == 0 else { throw failure("incorrect_no_caption_input") }
+      if picture.translated.contains("等待") || picture.original.contains("等待") {
+        issues.append("stale_preview_after_\(expected.rawValue)")
+      }
+    }
+
+    let before = sockets.count, requests = pickerRequests
+    try tap("home.primary")
+    try await wait { self.pickerRequests == requests + 1 }
+    guard let previous = tasks.handoff else { throw failure("missing_first_handoff") }
+    // The fake picker returns immediately. A second explicit tap must survive
+    // the one-second debounce even when the system panel was dismissed quickly.
+    try tap("home.primary")
+    do { try await wait { self.pickerRequests == requests + 2 } }
+    catch { issues.append("quick_retry_lost") }
+    try tap("home.secondary")
+    guard tasks.activeCount == 0, snapshot()["running"] as? Bool == false,
+          sockets.count == before else { throw failure("cancel_left_capture_active") }
+    let afterCancel = pickerRequests
+    try tap("home.primary")
+    try await wait { self.pickerRequests == afterCancel + 1 }
+    guard let current = tasks.handoff, previous.id != current.id else { throw failure("missing_new_handoff") }
+    previous.expire()
+    if tasks.handoff?.id != current.id || snapshot()["running"] as? Bool != true {
+      issues.append("old_handoff_expired_new_session")
+    }
+    current.expire()
+    guard tasks.activeCount == 0, tasks.releaseWasClean, sockets.count == before,
+          snapshot()["running"] as? Bool == false else { throw failure("handoff_expired_while_waiting") }
+    guard issues.isEmpty else { throw failure(issues.joined(separator: ",")) }
+    results.append("no_pcm_silent_pcm_pip_status_stop_picker_retry_cancel_stale_handoff")
   }
 }
