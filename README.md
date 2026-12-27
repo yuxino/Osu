@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/brand/osu-web.png" width="96" height="96" alt="Osu app icon">
+  <a href="assets/brand/osu-portrait.png"><img src="https://cdn.jsdelivr.net/gh/yuxino/Osu@1e3335971d36bd3ecf44c00faa699f2c6310c8f6/assets/brand/osu-web.png" width="96" height="96" alt="Osu portrait"></a>
   <h1>Osu</h1>
   <p>Floating translated subtitles for iPhone.</p>
   <p>
