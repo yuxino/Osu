@@ -1,5 +1,5 @@
 <div align="center">
-  <a href="assets/brand/osu-portrait.png"><img src="https://cdn.jsdelivr.net/gh/yuxino/Osu@1e3335971d36bd3ecf44c00faa699f2c6310c8f6/assets/brand/osu-web.png" width="96" height="96" alt="Osu 头像"></a>
+  <a href="assets/brand/osu-portrait.png"><img src="https://cdn.jsdelivr.net/gh/yuxino/Osu@1e3335971d36bd3ecf44c00faa699f2c6310c8f6/assets/brand/osu-web.png" width="96" alt="Osu 头像"></a>
   <h1>Osu</h1>
   <p>iPhone 上的悬浮翻译字幕。</p>
   <p>
