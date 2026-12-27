@@ -56,6 +56,7 @@ final class MimiPrototypeController: UIViewController {
   private var engine: SubtitleEngine = .alibaba
   private static let engines: [SubtitleEngine] = [.alibaba, .apple, .openAI, .gemini]
   private let engineSwitch = UISegmentedControl(items: MimiPrototypeController.engines.map(\.displayName))
+  private let typeIcon = UIImageView()
   private let captionSizes = UISegmentedControl(items: CaptionSize.allCases.map(\.title))
   private let example = CaptionExample()
   private lazy var transport = ExampleTransport(sample: example)
@@ -369,8 +370,8 @@ final class MimiPrototypeController: UIViewController {
     captionSizes.selectedSegmentIndex = picture.captionSize.rawValue
     captionSizes.accessibilityIdentifier = "home.captionSize"
     captionSizes.accessibilityLabel = L10n.text("captionSize")
+    typeIcon.image = UIImage(systemName: "textformat.size", withConfiguration: UIImage.Configuration(locale: L10n.locale))
     captionSizes.addTarget(self, action: #selector(sizeChanged), for: .valueChanged)
-    let typeIcon = UIImageView(image: UIImage(systemName: "textformat.size"))
     typeIcon.tintColor = OsuTheme.muted
     typeIcon.contentMode = .scaleAspectFit
     typeIcon.widthAnchor.constraint(equalToConstant: 26).isActive = true
@@ -396,6 +397,8 @@ final class MimiPrototypeController: UIViewController {
     titleRow.addArrangedSubview(engineDetail)
     titleRow.spacing = 6
     engineDetail.numberOfLines = 0
+    engineDetail.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+    serviceTitle.setContentCompressionResistancePriority(.init(999), for: .horizontal)
     titleRow.alignment = .center
     engineDetail.font = .systemFont(ofSize: 13, weight: .medium); engineDetail.textColor = OsuTheme.muted
     engineDetail.textAlignment = .natural
@@ -522,7 +525,8 @@ final class MimiPrototypeController: UIViewController {
       let required = index == 0 ? actionWidth : originalWidth
       if width.constant != required { width.constant = required }
     }
-    let stacked = contentWidth < 8 + previewTitle.intrinsicContentSize.width + actionWidth
+    // A multiline label’s intrinsic width may already reflect its compressed row.
+    let stacked = contentWidth < 8 + measured(previewTitle.text, font: previewTitle.font) + actionWidth
     if let sizeWidth {
       let segmentFont = UIFont.systemFont(ofSize: 14, weight: .semibold)
       let widest = CaptionSize.allCases.map { measured($0.title, font: segmentFont) }.max() ?? 0
@@ -536,7 +540,7 @@ final class MimiPrototypeController: UIViewController {
       let menu = L10n.rtl || serviceWidth > contentWidth || traitCollection.preferredContentSizeCategory.isAccessibilityCategory
       engineSwitch.isHidden = menu
       serviceMenu.isHidden = !menu
-      let wrap = serviceTitle.intrinsicContentSize.width + engineDetail.intrinsicContentSize.width + 12 > contentWidth
+      let wrap = measured(serviceTitle.text, font: serviceTitle.font) + measured(engineDetail.text, font: engineDetail.font) + 12 > contentWidth
       serviceRow.axis = wrap ? .vertical : .horizontal
       serviceRow.alignment = wrap ? .leading : .center
     }
@@ -617,6 +621,7 @@ final class MimiPrototypeController: UIViewController {
     transport.refreshLabels()
     pipButton.configuration?.title = L10n.text("showPiP")
     captionSizes.accessibilityLabel = L10n.text("captionSize")
+    typeIcon.image = UIImage(systemName: "textformat.size", withConfiguration: UIImage.Configuration(locale: L10n.locale))
     serviceTitle.text = L10n.text("serviceTitle")
     engineSwitch.accessibilityLabel = serviceTitle.text
     for (index, service) in Self.engines.enumerated() { engineSwitch.setTitle(service.displayName, forSegmentAt: index) }
