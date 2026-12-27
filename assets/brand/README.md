@@ -4,7 +4,7 @@ The current portrait and app badge were illustrated with OpenAI image generation
 
 - `osu-icon.png` is the 1024 × 1024 opaque RGB iOS icon. The website uses a 180 px export for the Apple touch icon.
 - `osu-portrait.png` is the 1254 × 1254 transparent portrait used in the app header and subtitle signature. The website keeps the same source PNG and exports smaller images for display.
-- `osu-web.png` is a 192 × 192 export of the badge with rounded corners for the website and both READMEs.
+- `osu-web.png` is the 192 × 192 README preview of `osu-portrait.png`. The portrait fits within 180 × 180 pixels with 6 pixels of transparent padding on each side.
 
 ## Original artwork
 
