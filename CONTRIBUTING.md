@@ -17,6 +17,8 @@ npm run ios:configure
 (cd ios && bundle exec pod install)
 ```
 
+If Expo reports `no xcframeworks found`, look for `filter_map` errors involving `spm.config.json` in the Pod install log. Run `bundle exec ruby -v`. Ruby 2.6 lacks `Enumerable#filter_map` (added in Ruby 2.7), so Expo can miss bundled frameworks and build from source. If affected, select a maintained Ruby release, rerun `bundle install`, then repeat the Pod install step.
+
 `npm run ios:configure` runs `npm run ios:rust` before wiring the Swift sources, both extensions and the Rust libraries into the generated Xcode project. Cargo may need network access on the first run. See [the caption core](native/rust/README.md) for the exact Mimi revision, source files and license.
 
 For a signed install, open `ios/osu.xcworkspace` in Xcode. Select your development team for the app, **MimiBroadcast** (shown as **Osu Audio**) and **OsuSubtitles**. If your team needs a different app identifier, change it on the host and rerun `npm run ios:configure` to derive the extension identifiers. Leave `CODE_SIGNING_ALLOWED` unset so each target keeps its own signing policy.
