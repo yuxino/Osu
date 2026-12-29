@@ -55,15 +55,15 @@ The current loopback transport uses a build-time value shared by the app and bro
 
 ## Optional pnpm checks
 
-For TypeScript and localization checks, use pnpm 10.33.2 in a separate checkout on a Mac with APFS. Start without an existing `node_modules` directory. Set `OSU_PNPM_STORE` to a dedicated store on the same volume, separate from your usual store.
+For TypeScript and localization checks, use pnpm 12.31.0 in a separate checkout on a Mac with APFS. Start without an existing `node_modules` directory. Set `OSU_PNPM_STORE` to a dedicated store on the same volume, separate from your usual store.
 
 ```sh
 pnpm install --frozen-lockfile --strict-peer-dependencies --ignore-scripts --config.node-linker=hoisted --package-import-method=clone --store-dir "${OSU_PNPM_STORE:?Set OSU_PNPM_STORE first}"
-pnpm run typecheck
+pnpm --config.store-dir="$OSU_PNPM_STORE" --config.node-linker=hoisted --config.package-import-method=clone --config.offline=true run typecheck
 python3 -B scripts/test-locales.py
 ```
 
-For offline checks, add `--offline` to the install command once the dedicated store has all the required packages.
+The type check repeats the store and layout settings because pnpm checks installed dependencies before running a script. For offline checks, add `--offline` to the install command once the dedicated store has all the required packages.
 
 Keep the npm checkout for iPhone builds and personal IPA packaging. Switching package managers in an existing checkout can invalidate the dependency paths recorded by CocoaPods. When updating dependencies, keep both lockfiles in sync.
 
