@@ -1,6 +1,7 @@
 {
   "name": "osu",
   "version": "1.0.0",
+  "packageManager": "pnpm@12.31.0",
   "main": "index.ts",
   "dependencies": {
     "expo": "~57.0.22",
