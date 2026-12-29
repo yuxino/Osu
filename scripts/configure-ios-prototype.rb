@@ -1,5 +1,6 @@
 require 'xcodeproj'
 require_relative 'caption-core'
+require_relative 'portrait'
 require_relative 'localizations'
 require 'fileutils'
 require 'securerandom'
@@ -25,7 +26,7 @@ if (legacy = group.files.find { |f| f.path == 'mimi-maid-v1.png' })
   legacy.remove_from_project
 end
 character_name = 'osu-portrait.png'
-FileUtils.cp(File.join(root, 'assets/brand', character_name), native)
+prepare_osu_portrait(root, native)
 character_ref = group.files.find { |f| f.path == character_name } || group.new_file(character_name)
 host.resources_build_phase.add_file_reference(character_ref) unless host.resources_build_phase.files_references.include?(character_ref)
 extension = project.targets.find { |t| t.name == 'MimiBroadcast' } || project.new_target(:app_extension, 'MimiBroadcast', :ios, '18.0')

@@ -47,11 +47,22 @@ import Network
         try await start(controller)
         let beforeCancel = sockets.count
         sockets.last!.close()
-        try await wait { self.button("停止", in: controller.view) != nil }
+        try await waitForPendingRetry(controller, count: beforeCancel)
         try press("停止", in: controller.view); try await stopped(controller)
         try await Task.sleep(nanoseconds: 1_300_000_000)
         guard sockets.count == beforeCancel else { throw failure("manual_stop_did_not_cancel_cloud_retry") }
         results.append("manual_stop_cancelled_cloud_retry")
+
+        try await start(controller)
+        let beforeEOF = sockets.count
+        sockets.last!.close()
+        try await waitForPendingRetry(controller, count: beforeEOF)
+        guard let stream = connection else { throw failure("missing_capture_connection") }
+        stream.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .idempotent)
+        try await stopped(controller)
+        try await Task.sleep(nanoseconds: 1_300_000_000)
+        guard sockets.count == beforeEOF else { throw failure("broadcast_end_did_not_cancel_cloud_retry") }
+        results.append("broadcast_end_cancelled_cloud_retry")
 
         try await start(controller)
         for retry in 1...3 {
@@ -169,6 +180,15 @@ import Network
       })
     }
     try await wait { self.sockets.count == count + 1 && self.sockets.last!.sentAudio == (eventOnly ? 0 : 1) && controller.presentedViewController == nil && self.snapshot()["running"] as? Bool == true }
+  }
+  private func waitForPendingRetry(_ controller: MimiPrototypeController, count: Int) async throws {
+    // Stop is already enabled before the socket failure reaches the controller.
+    // Wait for the first backoff on the main actor, before any replacement socket.
+    try await wait {
+      self.labels(in: controller.view).contains(L10n.text("reconnecting", 1)) &&
+        self.button("停止", in: controller.view) != nil
+    }
+    guard sockets.count == count, !captureClosed else { throw failure("missed_pending_cloud_retry") }
   }
   private func stopSession(_ controller: MimiPrototypeController) throws {
     try press("停止", in: controller.view)
