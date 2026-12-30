@@ -1,3 +1,4 @@
+require 'digest'
 require 'fileutils'
 require 'open3'
 require 'tmpdir'
@@ -10,6 +11,16 @@ def prepare_osu_portrait(root, directory)
   destination = File.join(directory, name)
   raise 'Refusing to replace the source portrait' if File.identical?(source, destination)
 
+  # A copied, edited or stale resource must be regenerated. Keep the receipt
+  # outside the Xcode resource list and publish it only after validation.
+  receipt = File.join(directory, '.osu-portrait.sha256')
+  inputs = [source, __FILE__, File.join(__dir__, 'portrait.swift')]
+  key = inputs.map { |path| Digest::SHA256.file(path).hexdigest }.join(':')
+  if File.file?(destination) && !File.symlink?(destination) && File.file?(receipt) &&
+     File.read(receipt) == "#{key}:#{Digest::SHA256.file(destination).hexdigest}"
+    return destination
+  end
+
   Dir.mktmpdir('portrait-', directory) do |tmp|
     output = File.join(tmp, name)
     log, status = Open3.capture2e('/usr/bin/xcrun', 'swift', File.join(__dir__, 'portrait.swift'), source, output)
@@ -20,9 +31,14 @@ def prepare_osu_portrait(root, directory)
     unless status.success? && (expected - info.lines.map(&:strip)).empty?
       raise "Expected a 160x160 PNG with alpha: #{info}"
     end
-    unless File.file?(destination) && FileUtils.compare_file(output, destination)
+    # Bind the receipt to the validated image even if another writer replaces the destination.
+    output_digest = Digest::SHA256.file(output).hexdigest
+    unless File.file?(destination) && !File.symlink?(destination) && FileUtils.compare_file(output, destination)
       File.rename(output, destination)
     end
+    stamp = File.join(tmp, 'receipt')
+    File.write(stamp, "#{key}:#{output_digest}")
+    File.rename(stamp, receipt)
   end
   destination
 end
