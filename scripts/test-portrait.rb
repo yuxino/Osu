@@ -14,9 +14,16 @@ Dir.mktmpdir('osu portrait ') do |tmp|
     FileUtils.cp(source, path) # Simulate an incremental project with the old asset.
     raise 'Wrong output path' unless prepare_osu_portrait(root, directory) == path
     first = File.stat(path)
+    receipt = File.join(directory, '.osu-portrait.sha256')
+    stamp = File.stat(receipt)
     prepare_osu_portrait(root, directory)
+    raise 'Unexpected cache miss' unless File.stat(receipt).ino == stamp.ino
     raise 'Rewrote unchanged asset' unless File.stat(path).ino == first.ino
-    raise 'Unexpected temporary files' unless Dir.children(directory) == ['osu-portrait.png']
+    raise 'Unexpected temporary files' unless Dir.children(directory).sort == ['.osu-portrait.sha256', 'osu-portrait.png']
+    expected = File.binread(path)
+    File.binwrite(path, 'truncated')
+    prepare_osu_portrait(root, directory)
+    raise 'Corrupt output reused' unless File.binread(path) == expected
     File.binread(path)
   end
   raise 'Different resources' unless outputs.uniq.size == 1
